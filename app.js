@@ -8,6 +8,7 @@ import { api, DEMO, wanted } from './api.js';
 import { mountDynamis } from './dynamis.js';
 import { mountClub } from './club.js';
 import { readTable } from './xlsx.js';
+import { mountFiles } from './files.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -274,7 +275,7 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  const mount = { dynamis: mountDynamis, club: mountClub }[room?.id];
+  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles }[room?.id];
   if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
