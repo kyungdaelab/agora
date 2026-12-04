@@ -2,6 +2,7 @@
 //   선생님: 묶음을 골라 링크를 연다. "개인정보" 표시가 있는 자료는 누를 때 서버가 주소를 주고 열람 기록을 남긴다
 //   관리자: "고치기"를 켜면 묶음 · 링크를 넣고 고치고 지울 수 있고, 열람 기록을 볼 수 있다
 import { rs } from './files-api.js';
+import { sure } from './ask.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
@@ -84,7 +85,7 @@ export async function mountFiles(root, me) {
     },
     newLink: () => { const cur = sub ?? top; if (!cur) return toast('먼저 묶음을 만들어 주세요'); form = { kind: 'link', page: cur, title: '', url: '', heading: '', sort: 0 }; draw(); },
     editLink: (id) => { form = { kind: 'link', ...link(id), url: link(id).url ?? '' }; draw(); },
-    delLink: (id) => { if (confirm(`'${link(id).title}' 링크를 지울까요?\n드라이브의 파일은 지워지지 않습니다.`)) act(() => rs.deleteLink(me, id), '지웠어요'); },
+    delLink: (id) => { if (sure(`'${link(id).title}' 링크를 지울까요?\n드라이브의 파일은 지워지지 않습니다.`)) act(() => rs.deleteLink(me, id), '지웠어요'); },
     saveLink: async () => {
       const p = { id: form.id, page: form.page, title: $('rs_title').value.trim(), url: $('rs_url').value.trim(), heading: $('rs_heading').value.trim(),
         sort: Number($('rs_sort').value) || 0, private: $('rs_private').checked, embed: $('rs_embed').checked };
@@ -98,7 +99,7 @@ export async function mountFiles(root, me) {
     savePage: () => { const title = $('rs_title').value.trim(); if (!title) return toast('이름을 적어 주세요'); act(() => rs.savePage(me, { id: form.id, parent: form.parent, title, sort: Number($('rs_sort').value) || 0 }), '저장했어요'); },
     delPage: () => {
       const p = page(sub ?? top), ids = [p.id, ...kids(p.id).map((x) => x.id)], n = B.links.filter((l) => ids.includes(l.page)).length;
-      if (confirm(`'${p.title}' 묶음을 지울까요?\n안에 든 링크 ${n}개도 함께 지워지고 되돌릴 수 없습니다. (드라이브의 파일은 지워지지 않습니다)`)) act(() => rs.deletePage(me, p.id), '지웠어요');
+      if (sure(`'${p.title}' 묶음을 지울까요?\n안에 든 링크 ${n}개도 함께 지워지고 되돌릴 수 없습니다. (드라이브의 파일은 지워지지 않습니다)`)) act(() => rs.deletePage(me, p.id), '지웠어요');
     },
     log: async () => {
       try {

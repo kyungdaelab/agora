@@ -5,6 +5,7 @@
 //   코디네이터: 현황 · 최종 인정 · 학생별 누적 · 메뉴 관리
 import { dy } from './dynamis-api.js';
 import { DYNAMIS_TERM } from './config.js';
+import { sure } from './ask.js';
 
 const OUT = ['① 강점과 성장할 부분 인식', '② 새로운 기술을 기르는 도전', '③ 스스로 시작한 활동을 논의·평가·계획', '④ 끈기 있게 행동하기', '⑤ 다른 사람과 협력하기', '⑥ 국제적 소양 기르기', '⑦ 행동의 윤리적 의미 생각하기'];
 const GRADES = ['1학년', '2학년', '3학년'];
@@ -54,7 +55,7 @@ export async function mountDynamis(root, me) {
       '확인 학습 성과(교사)': picked('o_' + id).join(', '), '관찰 방식': val('m_' + id), '인정 시간': val('h_' + id), '교사 코멘트': val('f_' + id),
       '면담 3회': $('i_' + id).checked ? '예' : '', '서명 양식': $('s_' + id).checked ? '예' : '' }), '저장했어요', 'trefl'),
     editMenu: (id) => mng(S.boot.menu.find((m) => m.id === id)),
-    saveMenu, delMenu: (id) => { if (confirm('이 단원을 메뉴에서 지울까요?')) act(async () => { await dy.deleteMenu(me, id); S.boot = await dy.boot(me); }, '지웠어요', 'mng'); },
+    saveMenu, delMenu: (id) => { if (sure('이 단원을 메뉴에서 지울까요?')) act(async () => { await dy.deleteMenu(me, id); S.boot = await dy.boot(me); }, '지웠어요', 'mng'); },
   };
   root.onclick = (e) => {
     const tab = e.target.closest('[data-tab]'); if (tab) return go(tab.dataset.tab);

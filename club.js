@@ -4,6 +4,7 @@
 //   창체관리자: 기간 · 인원 설정, 기존 동아리 넣기, 고치기, 마감 정리(미달 폐쇄), 되살리기 · 제거, 명단 내려받기
 import { cl } from './club-api.js';
 import { makeXlsx, readTable } from './xlsx.js';
+import { sure } from './ask.js';
 
 const ROLE = { student: '학생', teacher: '선생님', manager: '창체관리자' };
 const STATUS = { open: '모집 중', confirmed: '확정', closed: '폐쇄' };
@@ -52,16 +53,16 @@ export async function mountClub(root, me) {
   const club = (id) => B.clubs.find((c) => c.id === id);
   const acts = {
     apply: (id) => act(() => cl.apply(me, id), `${club(id).name}에 신청했어요`),
-    cancel: () => { if (confirm('신청을 취소할까요?')) act(() => cl.cancel(me), '신청을 취소했어요'); },
+    cancel: () => { if (sure('신청을 취소할까요?')) act(() => cl.cancel(me), '신청을 취소했어요'); },
     edit: (id) => go('make', club(id)),
-    close: (id) => { if (confirm(`${club(id).name}을(를) 폐쇄할까요?\n신청 기록은 남아 있어서 나중에 되살릴 수 있습니다.`)) act(() => cl.setStatus(me, id, 'closed'), '폐쇄했어요'); },
+    close: (id) => { if (sure(`${club(id).name}을(를) 폐쇄할까요?\n신청 기록은 남아 있어서 나중에 되살릴 수 있습니다.`)) act(() => cl.setStatus(me, id, 'closed'), '폐쇄했어요'); },
     revive: (id) => act(() => cl.setStatus(me, id, 'open'), '되살렸어요. 다시 모집 중입니다'),
     confirm1: (id) => act(() => cl.setStatus(me, id, 'confirmed'), '확정했어요'),
-    remove: (id) => { if (confirm(`${club(id).name}을(를) 완전히 지울까요?\n신청 기록도 함께 지워지고 되돌릴 수 없습니다.`)) act(() => cl.remove(me, id), '지웠어요'); },
+    remove: (id) => { if (sure(`${club(id).name}을(를) 완전히 지울까요?\n신청 기록도 함께 지워지고 되돌릴 수 없습니다.`)) act(() => cl.remove(me, id), '지웠어요'); },
     settle: () => {
       const open = B.clubs.filter((c) => c.status === 'open'), under = open.filter((c) => c.count < c.min);
       if (!open.length) return toast('모집 중인 동아리가 없어요');
-      if (confirm(`마감 정리를 할까요?\n\n확정 ${open.length - under.length}개 · 폐쇄 ${under.length}개${under.length ? '\n폐쇄: ' + under.map((c) => `${c.name}(${c.count}/${c.min}명)`).join(', ') : ''}\n\n폐쇄된 동아리는 나중에 되살릴 수 있습니다.`))
+      if (sure(`마감 정리를 할까요?\n\n확정 ${open.length - under.length}개 · 폐쇄 ${under.length}개${under.length ? '\n폐쇄: ' + under.map((c) => `${c.name}(${c.count}/${c.min}명)`).join(', ') : ''}\n\n폐쇄된 동아리는 나중에 되살릴 수 있습니다.`))
         act(() => cl.settle(me), (r) => `확정 ${r.confirmed}개 · 폐쇄 ${r.closed}개로 정리했어요`);
     },
     csv, saveClub, bulk, saveSet,
@@ -155,7 +156,7 @@ export async function mountClub(root, me) {
     const seen = new Set(B.clubs.map((c) => c.name.toLowerCase())), fresh = [], skipped = [];
     for (const it of items) { const k = it.name.toLowerCase(); if (seen.has(k)) skipped.push(it.name); else { seen.add(k); fresh.push(it); } }
     if (!fresh.length) return toast(skipped.length ? '모두 이미 있는 동아리예요' : '넣을 동아리가 없어요');
-    if (!confirm(`동아리 ${fresh.length}개를 넣을까요?\n\n${fresh.map((f) => f.name).join(', ')}${skipped.length ? `\n\n이미 있어서 건너뜀: ${skipped.join(', ')}` : ''}`)) return;
+    if (!sure(`동아리 ${fresh.length}개를 넣을까요?\n\n${fresh.map((f) => f.name).join(', ')}${skipped.length ? `\n\n이미 있어서 건너뜀: ${skipped.join(', ')}` : ''}`, () => addMany(items))) return;
     act(async () => { for (const it of fresh) await cl.create(me, { ...it, kind: 'existing' }); }, `${fresh.length}개를 넣었어요${skipped.length ? ` (${skipped.length}개는 이미 있어 건너뜀)` : ''}`, 'list');
   }
   function bulk() {

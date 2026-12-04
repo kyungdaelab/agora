@@ -9,6 +9,7 @@ import { mountDynamis } from './dynamis.js';
 import { mountClub } from './club.js';
 import { readTable } from './xlsx.js';
 import { mountFiles } from './files.js';
+import { sure, tell } from './ask.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -30,7 +31,7 @@ async function run(btn, work, errBox) {
   if (btn.disabled) return;
   btn.disabled = true;
   try { await work(); await draw(); }
-  catch (e) { if (errBox) errBox.textContent = e?.message || String(e); else alert(e?.message || String(e)); }
+  catch (e) { if (errBox) errBox.textContent = e?.message || String(e); else tell(e?.message || String(e)); }
   finally { btn.disabled = false; }
 }
 
@@ -143,7 +144,7 @@ function rosterPanel(list) {
       // 권한: 아직 안 들어온 선생님은 처음 로그인할 때 받는다. 서버에 0006_roster_grants.sql 을 실행하기 전에는 값이 없어 버튼을 숨긴다
       const who = a.name || a.email.split('@')[0], when = a.joined ? '' : '\n아직 로그인하지 않아서, 처음 로그인할 때 이 권한을 가지고 들어옵니다.';
       const grant = (key, label, about) => a[key] !== undefined && h('button', { class: 'btn small ' + (a[key] ? 'danger' : 'ghost'), onclick: (e) => {
-        if (confirm(a[key] ? `${who} 님의 ${label} 권한을 거둘까요?` : `${who} 님에게 ${label} 권한을 줄까요?\n${about}${when}`)) run(e.target, () => api.allowedGrant(a.email, key, !a[key]), err);
+        if (sure(a[key] ? `${who} 님의 ${label} 권한을 거둘까요?` : `${who} 님에게 ${label} 권한을 줄까요?\n${about}${when}`)) run(e.target, () => api.allowedGrant(a.email, key, !a[key]), err);
       } }, a[key] ? `${label} 해제` : `${label} 지정`);
       return h('div', { class: 'item' },
         h('div', {}, h('b', {}, who), a.duty && ` · ${a.duty}`, ' ', a.admin && h('span', { class: 'tag' }, '관리자'), ' ', a.club && !a.admin && h('span', { class: 'tag' }, '창체관리자'),
@@ -151,7 +152,7 @@ function rosterPanel(list) {
         h('div', { class: 'acts' },
           !a.admin && grant('club', '창체관리자', '창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.'),
           grant('admin', '관리자', '관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.'),
-          h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기')));
+          h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기')));
     }));
 }
 
@@ -166,10 +167,10 @@ function studentPanel(list) {
   const add = (btn, ids, from) => {
     err.textContent = '';
     if (!ids.length) { err.textContent = `${from}에서 학생 아이디(@${ALLOWED_DOMAIN})를 찾지 못했어요.`; return; }
-    if (!confirm(`학생 아이디 ${ids.length}개를 찾았어요. 학생 명단에 넣을까요?\n\n${ids.slice(0, 5).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`)) return;
+    if (!sure(`학생 아이디 ${ids.length}개를 찾았어요. 학생 명단에 넣을까요?\n\n${ids.slice(0, 5).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`, () => add(btn, ids, from))) return;
     run(btn, async () => {
       const r = await api.studentIdsAdd(ids);
-      alert(`${r.added}개를 새로 넣었어요.` + (ids.length - r.added - r.skipped ? ` ${ids.length - r.added - r.skipped}개는 이미 명단에 있었어요.` : '') + (r.skipped ? ` ${r.skipped}개는 선생님 계정이라 넣지 않았어요.` : ''));
+      tell(`${r.added}개를 새로 넣었어요.` + (ids.length - r.added - r.skipped ? ` ${ids.length - r.added - r.skipped}개는 이미 명단에 있었어요.` : '') + (r.skipped ? ` ${r.skipped}개는 선생님 계정이라 넣지 않았어요.` : ''));
     }, err);
   };
   const file = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true });
@@ -184,12 +185,12 @@ function studentPanel(list) {
     h('div', { class: 'pad' },
       h('p', { class: 'hint' }, 'AIEP에서 내려받은 학생 목록 엑셀을 그대로 올리면 아이디만 골라 넣습니다. 이름 · 학년 · 반은 저장하지 않습니다.'),
       h('div', { class: 'acts' }, pick, file,
-        list.length > 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`학생 명단 ${list.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.\n비워 두면 교육청 계정이면 누구나 학생으로 가입할 수 있게 됩니다.`)) run(e.target, () => api.studentIdsClear(), err); } }, '명단 비우기')),
+        list.length > 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`학생 명단 ${list.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.\n비워 두면 교육청 계정이면 누구나 학생으로 가입할 수 있게 됩니다.`)) run(e.target, () => api.studentIdsClear(), err); } }, '명단 비우기')),
       box, err,
       h('button', { class: 'btn small ghost', onclick: (e) => add(e.target, pickIds(box.value.split(/[\s,]+/).map((x) => (x && !x.includes('@') ? x + '@' + ALLOWED_DOMAIN : x))), '적은 내용') }, '적은 아이디 넣기')),
     h('div', { class: 'scroll' }, list.map((s) => h('div', { class: 'item' },
       h('div', {}, h('b', {}, s.email.split('@')[0]), h('span', {}, s.joined ? '가입함' : '아직 로그인 안 함')),
-      h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${s.email} 을 학생 명단에서 뺄까요?\n이미 가입한 학생이면 계정은 그대로 남습니다.`)) run(e.target, () => api.studentIdsRemove(s.email)); } }, '빼기')))));
+      h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${s.email} 을 학생 명단에서 뺄까요?\n이미 가입한 학생이면 계정은 그대로 남습니다.`)) run(e.target, () => api.studentIdsRemove(s.email)); } }, '빼기')))));
 }
 
 // ── 관리자: 들어와 있는 선생님 목록. 여기서 다른 선생님을 관리자로 지정하거나 해제한다
@@ -210,8 +211,8 @@ function staffPanel(list, me) {
         h('div', {}, h('b', {}, t.name), t.duty && ` · ${t.duty}`, ' ', isAdmin && h('span', { class: 'tag' }, '관리자'), ' ', club && h('span', { class: 'tag' }, '창체관리자'),
           h('span', {}, t.email + (self ? ' · 나' : ''))),
         h('div', { class: 'acts' },
-          t.roles && !isAdmin && h('button', { class: 'btn small ' + (club ? 'danger' : 'ghost'), onclick: (e) => { if (confirm(askClub)) run(e.target, () => api.setRole(t.id, 'club', !club)); } }, club ? '창체관리자 해제' : '창체관리자 지정'),
-          h('button', { class: 'btn small ' + (isAdmin ? 'danger' : 'ghost'), onclick: (e) => { if (confirm(ask)) run(e.target, () => api.setAdmin(t.id, !isAdmin)); } }, isAdmin ? '관리자 해제' : '관리자로 지정')));
+          t.roles && !isAdmin && h('button', { class: 'btn small ' + (club ? 'danger' : 'ghost'), onclick: (e) => { if (sure(askClub)) run(e.target, () => api.setRole(t.id, 'club', !club)); } }, club ? '창체관리자 해제' : '창체관리자 지정'),
+          h('button', { class: 'btn small ' + (isAdmin ? 'danger' : 'ghost'), onclick: (e) => { if (sure(ask)) run(e.target, () => api.setAdmin(t.id, !isAdmin)); } }, isAdmin ? '관리자 해제' : '관리자로 지정')));
     }));
 }
 
@@ -234,7 +235,7 @@ async function homeView(me) {
         h('div', {}, h('b', {}, w.name), ` · ${w.duty}`, h('span', {}, `${w.email} · ${w.at ?? ''}`)),
         h('div', { class: 'acts' },
           h('button', { class: 'btn small', onclick: (e) => run(e.target, () => api.decideTeacher(w.id, true)) }, '승인'),
-          h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
+          h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
     admin && rosterPanel(await api.allowedList()),
     staff && staffPanel(staff, me),
     ids && studentPanel(ids),
