@@ -7,6 +7,7 @@ import { ROOMS } from './rooms.js';
 import { api, DEMO, wanted } from './api.js';
 import { mountDynamis } from './dynamis.js';
 import { mountClub } from './club.js';
+import { readTable } from './xlsx.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -71,6 +72,14 @@ function joinView(me) {
   const a = h('input', { id: 'a', autocomplete: 'off', inputMode: teacher ? 'text' : 'numeric', placeholder: teacher ? '예: 홍길동' : '예: 20315' });
   const b = h('input', { id: 'b', autocomplete: 'off', placeholder: teacher ? '예: 미술, 2학년 3반 담임' : '예: 홍길동' });
   const err = h('p', { class: 'err', role: 'alert' });
+  // 학생 명단 때문에 이쪽으로는 들어올 수 없는 계정: 적는 칸 대신 까닭을 알려 준다
+  const blocked = teacher ? me.isStudent && '학생 계정은 선생님으로 신청할 수 없습니다. 학생 쪽으로 다시 로그인해 주세요.'
+    : me.studentOk === false && '학생 명단에 없는 계정입니다. 우리 학교 학생이라면 담임 선생님께 알려 주세요.';
+  if (blocked) return frame(me,
+    h('section', { class: 'hero' }, h('h1', {}, '들어올 수 없는 계정입니다')),
+    h('div', { class: 'box' },
+      h('h2', {}, me.email ?? ''), h('p', {}, blocked),
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.signOut()) }, '다른 쪽으로 다시 로그인'))));
   const submit = (e) => {
     e.preventDefault();
     const x = a.value.trim(), y = b.value.trim();
@@ -134,6 +143,43 @@ function rosterPanel(list) {
       h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기'))));
 }
 
+// ── 관리자: 학생 명단 (AIEP 아이디). 엑셀 파일을 올리면 파일 안의 아이디만 골라 넣는다
+// 명단이 있으면 명단의 아이디만 학생으로 가입할 수 있고, 그 아이디는 승인 없이 바로 들어온다
+let idsOpen = false;
+const ID_RE = new RegExp(`^[a-z0-9._+-]+@${ALLOWED_DOMAIN.replace(/\./g, '\\.')}$`);
+const pickIds = (cells) => [...new Set(cells.map((x) => String(x).trim().toLowerCase()).filter((x) => ID_RE.test(x)))];
+function studentPanel(list) {
+  const err = h('p', { class: 'err', role: 'alert' }), joined = list.filter((s) => s.joined).length;
+  const box = h('textarea', { id: 'ids', rows: 3, placeholder: `전학 온 학생처럼 몇 명만 더할 때: 한 줄에 아이디 하나씩\nabc.kim12@${ALLOWED_DOMAIN}` });
+  const add = (btn, ids, from) => {
+    err.textContent = '';
+    if (!ids.length) { err.textContent = `${from}에서 학생 아이디(@${ALLOWED_DOMAIN})를 찾지 못했어요.`; return; }
+    if (!confirm(`학생 아이디 ${ids.length}개를 찾았어요. 학생 명단에 넣을까요?\n\n${ids.slice(0, 5).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`)) return;
+    run(btn, async () => {
+      const r = await api.studentIdsAdd(ids);
+      alert(`${r.added}개를 새로 넣었어요.` + (ids.length - r.added - r.skipped ? ` ${ids.length - r.added - r.skipped}개는 이미 명단에 있었어요.` : '') + (r.skipped ? ` ${r.skipped}개는 선생님 계정이라 넣지 않았어요.` : ''));
+    }, err);
+  };
+  const file = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true });
+  const pick = h('button', { class: 'btn small', onclick: () => file.click() }, '엑셀 파일 올리기');
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    try { add(pick, pickIds((await readTable(f)).flat()), '파일'); } catch (x) { err.textContent = x.message; }
+  };
+  return h('details', { class: 'panel fold', open: idsOpen, ontoggle: (e) => { idsOpen = e.target.open; } },
+    h('summary', {}, `학생 명단 ${list.length}명`, h('span', {}, list.length ? `가입 ${joined}명 · 명단에 있는 아이디만 학생으로 들어옵니다` : '비어 있어서 지금은 교육청 계정이면 누구나 학생으로 가입할 수 있습니다')),
+    h('div', { class: 'pad' },
+      h('p', { class: 'hint' }, 'AIEP에서 내려받은 학생 목록 엑셀을 그대로 올리면 아이디만 골라 넣습니다. 이름 · 학년 · 반은 저장하지 않습니다.'),
+      h('div', { class: 'acts' }, pick, file,
+        list.length > 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`학생 명단 ${list.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.\n비워 두면 교육청 계정이면 누구나 학생으로 가입할 수 있게 됩니다.`)) run(e.target, () => api.studentIdsClear(), err); } }, '명단 비우기')),
+      box, err,
+      h('button', { class: 'btn small ghost', onclick: (e) => add(e.target, pickIds(box.value.split(/[\s,]+/).map((x) => (x && !x.includes('@') ? x + '@' + ALLOWED_DOMAIN : x))), '적은 내용') }, '적은 아이디 넣기')),
+    h('div', { class: 'scroll' }, list.map((s) => h('div', { class: 'item' },
+      h('div', {}, h('b', {}, s.email.split('@')[0]), h('span', {}, s.joined ? '가입함' : '아직 로그인 안 함')),
+      h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${s.email} 을 학생 명단에서 뺄까요?\n이미 가입한 학생이면 계정은 그대로 남습니다.`)) run(e.target, () => api.studentIdsRemove(s.email)); } }, '빼기')))));
+}
+
 // ── 관리자: 들어와 있는 선생님 목록. 여기서 다른 선생님을 관리자로 지정하거나 해제한다
 let staffOpen = false;
 function staffPanel(list, me) {
@@ -164,6 +210,7 @@ async function homeView(me) {
   const waiting = admin ? await api.pendingTeachers() : [];
   // 서버에 0003_admins.sql 을 아직 실행하지 않았으면 목록을 못 받는다. 그때는 이 칸만 빼고 나머지는 그대로 보여 준다
   const staff = admin ? await api.staffList().catch(() => null) : null;
+  const ids = admin ? await api.studentIds().catch(() => null) : null;   // 0005_student_ids.sql 실행 전에는 이 칸을 숨긴다
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   return frame(me,
     h('section', { class: 'hero' },
@@ -178,6 +225,7 @@ async function homeView(me) {
           h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
     admin && rosterPanel(await api.allowedList()),
     staff && staffPanel(staff, me),
+    ids && studentPanel(ids),
     h('p', { class: 'section' }, '방'),
     h('section', { class: 'rooms' }, ROOMS.filter((r) => canEnter(r, me)).map((r) => h('a', { class: 'room', href: '#/room/' + r.id },
       h('h3', {}, r.name, r.sub && h('small', {}, r.sub)),

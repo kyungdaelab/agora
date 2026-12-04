@@ -176,4 +176,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dy .cl-tools { margin: 0 0 4px; }
 .dy .cl-closed > .grid { margin-top: 12px; }
 .dy .card h3 + p.muted { margin-bottom: 4px; }
-.panel .acts { flex-wrap: wrap; }
+.panel .acts { flex-wrap: wrap; }.dy .cl-excel { margin-top: 10px; }
+.dy .cl-or { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.fold .hint { margin: 14px 0 10px; color: var(--sub); font-size: var(--t-small); }
+.fold .pad .acts { margin-bottom: 14px; }
+.fold .pad textarea { margin-bottom: 8px; }
+.fold .scroll { max-height: 360px; overflow-y: auto; }

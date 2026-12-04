@@ -10,6 +10,8 @@
 //   decideTeacher(id, ok)   → 승인(true) / 거절(false)       (관리자만)
 //   allowedList() · allowedAdd([{ email, name, duty }]) · allowedRemove(email)
 //                           → 미리 등록한 선생님 명단. 명단의 메일로 로그인하면 승인 없이 바로 선생님 (관리자만)
+//   studentIds() · studentIdsAdd([email]) · studentIdsRemove(email) · studentIdsClear()
+//                           → 학생 명단(AIEP 아이디). 명단이 있으면 명단의 아이디만 학생으로 가입할 수 있다 (관리자만)
 //   staffList() · setAdmin(id, on) → 들어와 있는 선생님 목록, 관리자 지정 · 해제 (관리자만)
 import { SUPABASE_URL, SUPABASE_KEY, ALLOWED_DOMAIN } from './config.js';
 
@@ -35,9 +37,20 @@ const demo = {
     localStorage.setItem(WANT, want);
     const s = load(), email = 'example@' + ALLOWED_DOMAIN;
     const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
-    s.me = listed ? { kind: 'teacher', role: 'teacher', email, name: listed.name || 'example' } : { kind: 'new', email };
+    const ids = s.studentIds ?? [], isStudent = ids.includes(email);
+    s.me = listed ? { kind: 'teacher', role: 'teacher', email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
   },
+  async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, joined: false })); },
+  async studentIdsAdd(emails) {
+    const s = load(), have = new Set(s.studentIds ?? []), staff = new Set((s.allowed ?? []).map((a) => a.email));
+    let added = 0, skipped = 0;
+    for (const e of emails) { if (staff.has(e)) skipped++; else if (!have.has(e)) { have.add(e); added++; } }
+    s.studentIds = [...have].sort(); save(s);
+    return { added, skipped };
+  },
+  async studentIdsRemove(email) { const s = load(); s.studentIds = (s.studentIds ?? []).filter((e) => e !== email); save(s); },
+  async studentIdsClear() { const s = load(); s.studentIds = []; save(s); },
   async allowedList() { return load().allowed ?? []; },
   async allowedAdd(rows) {
     const s = load(); s.allowed ??= [];
@@ -112,6 +125,10 @@ const real = {
   staffList: () => rpc('sr_staff_list'),
   setAdmin: (id, on) => rpc('sr_set_admin', { p_user: id, p_on: on }),
   setRole: (id, role, on) => rpc('sr_set_role', { p_user: id, p_role: role, p_on: on }),
+  studentIds: () => rpc('sr_student_ids_list'),
+  studentIdsAdd: (emails) => rpc('sr_student_ids_add', { p_emails: emails }),
+  studentIdsRemove: (email) => rpc('sr_student_ids_remove', { p_email: email }),
+  studentIdsClear: () => rpc('sr_student_ids_clear'),
 };
 
 export const api = DEMO ? demo : real;

@@ -3,6 +3,7 @@
 //   선생님    : 현황과 신청 학생 명단 보기, 만드는 기간에는 새 동아리를 올릴 수 있다
 //   창체관리자: 기간 · 인원 설정, 기존 동아리 넣기, 고치기, 마감 정리(미달 폐쇄), 되살리기 · 제거, 명단 내려받기
 import { cl } from './club-api.js';
+import { makeXlsx, readTable } from './xlsx.js';
 
 const ROLE = { student: '학생', teacher: '선생님', manager: '창체관리자' };
 const STATUS = { open: '모집 중', confirmed: '확정', closed: '폐쇄' };
@@ -64,6 +65,7 @@ export async function mountClub(root, me) {
         act(() => cl.settle(me), (r) => `확정 ${r.confirmed}개 · 폐쇄 ${r.closed}개로 정리했어요`);
     },
     csv, saveClub, bulk, saveSet,
+    template: () => template().catch(toast), pick: () => $('c_file').click(),
   };
   root.onclick = (e) => {
     const t = e.target.closest('[data-tab]'); if (t) return go(t.dataset.tab);
@@ -129,9 +131,18 @@ export async function mountClub(root, me) {
       ${mgr ? `<div class="row2"><div><label for="c_kind">구분</label><select id="c_kind"><option value="existing" ${c.kind !== 'new' ? 'selected' : ''}>기존 동아리</option><option value="new" ${c.kind === 'new' ? 'selected' : ''}>새 동아리</option></select></div>
         <div class="row2"><div><label for="c_min">최소 인원</label><input id="c_min" type="number" min="1" value="${c.min ?? s.min}"></div><div><label for="c_max">최대 인원</label><input id="c_max" type="number" min="1" value="${c.max ?? s.max}"></div></div></div>` : ''}
       <div class="dy-row"><button class="btn" data-act="saveClub" data-id="${c.id ?? ''}">${c.id ? '고친 내용 저장' : mgr ? '넣기' : '동아리 올리기'}</button>${c.id ? '<button class="btn ghost" data-tab="list">취소</button>' : ''}</div></div>
-      ${mgr && !c.id ? `<div class="card"><h3>기존 동아리 한꺼번에 넣기</h3><p class="muted">한 줄에 하나씩: 이름, 지도교사, 소개 (지도교사와 소개는 비워도 됩니다. 시트에서 복사해 붙여도 됩니다)</p>
+      ${mgr && !c.id ? `<div class="card"><h3>기존 동아리 한꺼번에 넣기</h3>
+        <p class="muted"><b>엑셀로 넣기</b> — 양식을 내려받아 채운 뒤 그 파일을 올립니다. 동아리 이름만 꼭 적고, 나머지 칸은 비워도 됩니다.</p>
+        <div class="dy-row cl-excel"><button class="btn ghost" data-act="template">엑셀 양식 내려받기</button><button class="btn" data-act="pick">엑셀 파일 올리기</button>
+          <input type="file" id="c_file" accept=".xlsx,.csv" hidden></div>
+        <p class="muted cl-or"><b>직접 적어 넣기</b> — 한 줄에 하나씩: 이름, 지도교사, 소개 (시트에서 복사해 붙여도 됩니다)</p>
         <textarea id="c_bulk" class="tall" placeholder="밴드부, 김음악, 합주와 축제 공연&#10;미술부"></textarea>
-        <div class="dy-row"><button class="btn ghost" data-act="bulk">한꺼번에 넣기</button></div></div>` : ''}`;
+        <div class="dy-row"><button class="btn ghost" data-act="bulk">적은 내용 넣기</button></div></div>` : ''}`;
+    const file = $('c_file');
+    if (file) file.onchange = async () => {
+      try { await upload(file.files[0]); } catch (e) { toast(e); }
+      file.value = '';     // 같은 파일을 고쳐서 다시 올릴 수 있게 비운다
+    };
   }
   function saveClub(id) {
     const p = { id: id || null, name: val('c_name').trim(), intro: val('c_intro'), teacher: val('c_teacher'), kind: val('c_kind') || 'new', min: val('c_min'), max: val('c_max') };
@@ -139,10 +150,38 @@ export async function mountClub(root, me) {
     if (role === 'manager' && !(Number(p.max) >= Number(p.min) && Number(p.min) >= 1)) return toast('최대 인원은 최소 인원보다 작을 수 없어요');
     act(() => (id ? cl.saveClub(me, p) : cl.create(me, p)), id ? '저장했어요' : role === 'student' ? '동아리를 올렸어요. 자동으로 신청되었습니다' : '동아리를 올렸어요', 'list');
   }
+  // 여러 동아리를 한꺼번에 넣는다. 이미 있는 이름과 목록 안에서 겹치는 이름은 건너뛰고, 몇 개를 넣고 건너뛰었는지 알려 준다
+  function addMany(items) {
+    const seen = new Set(B.clubs.map((c) => c.name.toLowerCase())), fresh = [], skipped = [];
+    for (const it of items) { const k = it.name.toLowerCase(); if (seen.has(k)) skipped.push(it.name); else { seen.add(k); fresh.push(it); } }
+    if (!fresh.length) return toast(skipped.length ? '모두 이미 있는 동아리예요' : '넣을 동아리가 없어요');
+    if (!confirm(`동아리 ${fresh.length}개를 넣을까요?\n\n${fresh.map((f) => f.name).join(', ')}${skipped.length ? `\n\n이미 있어서 건너뜀: ${skipped.join(', ')}` : ''}`)) return;
+    act(async () => { for (const it of fresh) await cl.create(me, { ...it, kind: 'existing' }); }, `${fresh.length}개를 넣었어요${skipped.length ? ` (${skipped.length}개는 이미 있어 건너뜀)` : ''}`, 'list');
+  }
   function bulk() {
     const rows = val('c_bulk').split(/\r?\n/).map((l) => l.split(/[,\t]/).map((x) => x.trim())).filter((r) => r[0]);
     if (!rows.length) return toast('한 줄에 하나씩 적어 주세요');
-    act(async () => { let n = 0; for (const [name, teacher = '', ...rest] of rows) { await cl.create(me, { name, teacher, intro: rest.join(', '), kind: 'existing' }); n++; } return n; }, (n) => `${n}개를 넣었어요`, 'list');
+    addMany(rows.map(([name, teacher = '', ...rest]) => ({ name, teacher, intro: rest.join(', ') })));
+  }
+  // 엑셀 양식: 첫 줄은 칸 이름, 둘째 줄은 예시 (예시 줄은 올려도 들어가지 않는다)
+  const COLS = ['동아리 이름', '지도교사', '소개', '최소 인원', '최대 인원'];
+  async function template() {
+    const s = B.settings, blob = await makeXlsx([COLS, ['(예시) 밴드부', '홍길동', '합주와 학교 축제 공연', s.min, s.max]], [22, 12, 40, 10, 10]);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '창체동아리 양식.xlsx'; a.click(); URL.revokeObjectURL(a.href);
+    toast('양식을 내려받았어요. 둘째 줄 예시는 지우지 않아도 됩니다');
+  }
+  async function upload(f) {
+    if (!f) return;
+    const rows = await readTable(f), s = B.settings, items = [];
+    const num = (x, name, what) => { if (x === '' || x == null) return ''; const n = Number(x); if (!Number.isInteger(n) || n < 1) throw new Error(`${name}: ${what}은 1 이상의 숫자로 적어 주세요`); return n; };
+    for (const [name = '', teacher = '', intro = '', mn = '', mx = ''] of rows) {
+      if (!name || name === COLS[0] || name.startsWith('(예시)')) continue;      // 칸 이름 줄과 예시 줄은 건너뛴다
+      const min = num(mn, name, '최소 인원'), max = num(mx, name, '최대 인원');
+      if ((max || s.max) < (min || s.min)) throw new Error(`${name}: 최대 인원이 최소 인원보다 작아요`);
+      items.push({ name, teacher, intro, min, max });
+    }
+    if (!items.length) return toast('파일에서 동아리를 찾지 못했어요. 첫 칸에 동아리 이름을 적어 주세요');
+    addMany(items);
   }
 
   // ───────── 창체관리자: 기간 · 인원 설정
