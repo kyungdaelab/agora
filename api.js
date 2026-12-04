@@ -10,7 +10,7 @@
 //   decideTeacher(id, ok)   → 승인(true) / 거절(false)       (관리자만)
 //   allowedList() · allowedAdd([{ email, name, duty }]) · allowedRemove(email)
 //                           → 미리 등록한 선생님 명단. 명단의 메일로 로그인하면 승인 없이 바로 선생님 (관리자만)
-//   allowedGrant(email, 'admin' | 'club', on) → 명단의 선생님에게 권한을 미리 준다. 아직 안 들어온 사람은 처음 로그인할 때 받는다
+//   allowedGrant(email, 'admin' | 'club' | 'files' | 'cert', on) → 명단의 선생님에게 권한을 미리 준다. 아직 안 들어온 사람은 처음 로그인할 때 받는다
 //   studentIds() · studentIdsAdd([email]) · studentIdsRemove(email) · studentIdsClear()
 //                           → 학생 명단(AIEP 아이디). 명단이 있으면 명단의 아이디만 학생으로 가입할 수 있다 (관리자만)
 //   staffList() · setAdmin(id, on) → 들어와 있는 선생님 목록, 관리자 지정 · 해제 (관리자만)
@@ -39,7 +39,7 @@ const demo = {
     const s = load(), email = 'example@' + ALLOWED_DOMAIN;
     const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
     const ids = s.studentIds ?? [], isStudent = ids.includes(email);
-    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files'].filter((r) => listed[r]), email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
+    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files', 'cert'].filter((r) => listed[r]), email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
   },
   async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, joined: false })); },
@@ -52,7 +52,7 @@ const demo = {
   },
   async studentIdsRemove(email) { const s = load(); s.studentIds = (s.studentIds ?? []).filter((e) => e !== email); save(s); },
   async studentIdsClear() { const s = load(); s.studentIds = []; save(s); },
-  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, files: false, ...a })); },
+  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, files: false, cert: false, ...a })); },
   async allowedGrant(email, grant, on) { const s = load(); s.allowed.find((a) => a.email === email)[grant] = on; save(s); },
   async allowedAdd(rows) {
     const s = load(); s.allowed ??= [];
@@ -91,7 +91,7 @@ const demo = {
 
 // ───────── 실제 서버 (Supabase + 구글 로그인) ─────────
 let clientPromise = null;
-const client = () => (clientPromise ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm')
+export const client = () => (clientPromise ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm')
   .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_KEY)));
 export async function rpc(name, args) {
   const { data, error } = await (await client()).rpc(name, args);

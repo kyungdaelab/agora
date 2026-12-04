@@ -13,11 +13,11 @@ const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) 
 const crc32 = (bytes) => { let c = 0xffffffff; for (const b of bytes) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 
-// files: { '경로': '내용' } → zip 파일의 바이트
+// files: { '경로': '내용' } → zip 파일의 바이트. 내용은 글이거나 바이트(Uint8Array)
 export async function zip(files) {
   const parts = [], central = []; let offset = 0;
   for (const [name, text] of Object.entries(files)) {
-    const raw = enc.encode(text), data = await pipe(raw, new CompressionStream('deflate-raw')), nm = enc.encode(name);
+    const raw = typeof text === 'string' ? enc.encode(text) : text,data = await pipe(raw, new CompressionStream('deflate-raw')), nm = enc.encode(name);
     const head = new DataView(new ArrayBuffer(30));
     head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true); head.setUint16(8, 8, true);
     head.setUint32(14, crc32(raw), true); head.setUint32(18, data.length, true); head.setUint32(22, raw.length, true); head.setUint16(26, nm.length, true);

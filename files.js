@@ -3,9 +3,11 @@
 //   관리자: "고치기"를 켜면 묶음 · 링크를 넣고 고치고 지울 수 있고, 열람 기록을 볼 수 있다
 import { rs } from './files-api.js';
 import { sure } from './ask.js';
+import { mountCerts } from './certs.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
+const CERT = 'cert';   // 묶음 줄 맨 끝의 "이수증 제출" 칸 (certs.js 가 그린다)
 const bySort = (a, b) => a.sort - b.sort || a.title.localeCompare(b.title, 'ko');
 
 export async function mountFiles(root, me) {
@@ -23,6 +25,8 @@ export async function mountFiles(root, me) {
 
   function draw() {
     const tops = kids(null);
+    const nav = `<nav class="dy-nav rs-top">${tops.map((p) => `<button data-top="${p.id}" class="${p.id === top ? 'on' : ''}">${esc(p.title)}</button>`).join('')}<button data-top="${CERT}" class="${top === CERT ? 'on' : ''}">이수증 제출</button></nav>`;
+    if (top === CERT) { $('rs-main').innerHTML = nav + '<div id="rs-cert"></div>'; return mountCerts($('rs-cert'), me); }
     if (!page(top)) top = tops[0]?.id ?? null;
     const subs = top ? kids(top) : [];
     if (!subs.some((p) => p.id === sub)) sub = null;
@@ -53,7 +57,7 @@ export async function mountFiles(root, me) {
     $('rs-main').innerHTML = `
       <div class="note">선생님만 볼 수 있는 방입니다. <b>개인정보</b> 표시가 있는 자료는 열 때마다 누가 열었는지 기록됩니다. 화면을 찍거나 주소를 밖으로 옮기지 말아 주세요.</div>
       ${tools}${formHtml()}
-      <nav class="dy-nav rs-top">${tops.map((p) => `<button data-top="${p.id}" class="${p.id === top ? 'on' : ''}">${esc(p.title)}</button>`).join('')}</nav>
+      ${nav}
       ${subs.length ? `<nav class="dy-nav rs-sub">${own.length ? `<button data-sub="" class="${sub ? '' : 'on'}">전체</button>` : ''}${subs.map((p) => `<button data-sub="${p.id}" class="${p.id === sub ? 'on' : ''}">${esc(p.title)}</button>`).join('')}</nav>` : ''}
       ${body}`;
   }
