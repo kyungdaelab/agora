@@ -15,6 +15,12 @@ export const ROOMS = [
     url: 'https://script.google.com/a/macros/ai.jbedu.kr/s/AKfycbwf87XNE4AKE6-Q4OiOCGvyUa85SpulnezaW2vB_b1Ey-negC9JBClj310kC1ey_DnY/exec',
     note: '올해 자료는 지금 쓰는 사이트에 그대로 있습니다.',
   },
+  {
+    id: 'atelier', name: '수업 아틀리에', who: 'all', state: 'link', tag: '수업 공간으로 연결',
+    desc: '과제 · 제출 · 가상미술관',
+    url: 'https://kyungdaelab.github.io/',
+    note: '수업 아틀리에는 수업 공간 사이트에 있습니다. 그쪽에서 "구글 로그인"을 한 번 누르면 여기서 쓰는 것과 같은 구글 계정으로 들어갑니다.',
+  },
   { id: 'health', name: '보건실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'library', name: '도서실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'afterschool', name: '자율동아리', sub: '방과후', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
