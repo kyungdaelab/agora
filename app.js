@@ -138,9 +138,20 @@ function rosterPanel(list) {
       h('label', { htmlFor: 'roster' }, '명단 넣기 — 한 줄에 메일 하나씩. 이름과 담당은 쉼표 뒤에 적어도 되고 비워도 됩니다'),
       box, err,
       h('button', { class: 'btn small', onclick: add }, '명단에 넣기')),
-    list.map((a) => h('div', { class: 'item' },
-      h('div', {}, h('b', {}, a.name || a.email.split('@')[0]), a.duty && ` · ${a.duty}`, h('span', {}, `${a.email} · ${a.joined ? '들어옴' : '아직 로그인 안 함'}`)),
-      h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기'))));
+    list.map((a) => {
+      // 권한: 아직 안 들어온 선생님은 처음 로그인할 때 받는다. 서버에 0006_roster_grants.sql 을 실행하기 전에는 값이 없어 버튼을 숨긴다
+      const who = a.name || a.email.split('@')[0], when = a.joined ? '' : '\n아직 로그인하지 않아서, 처음 로그인할 때 이 권한을 가지고 들어옵니다.';
+      const grant = (key, label, about) => a[key] !== undefined && h('button', { class: 'btn small ' + (a[key] ? 'danger' : 'ghost'), onclick: (e) => {
+        if (confirm(a[key] ? `${who} 님의 ${label} 권한을 거둘까요?` : `${who} 님에게 ${label} 권한을 줄까요?\n${about}${when}`)) run(e.target, () => api.allowedGrant(a.email, key, !a[key]), err);
+      } }, a[key] ? `${label} 해제` : `${label} 지정`);
+      return h('div', { class: 'item' },
+        h('div', {}, h('b', {}, who), a.duty && ` · ${a.duty}`, ' ', a.admin && h('span', { class: 'tag' }, '관리자'), ' ', a.club && !a.admin && h('span', { class: 'tag' }, '창체관리자'),
+          h('span', {}, `${a.email} · ${a.joined ? '들어옴' : '아직 로그인 안 함'}`)),
+        h('div', { class: 'acts' },
+          !a.admin && grant('club', '창체관리자', '창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.'),
+          grant('admin', '관리자', '관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.'),
+          h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기')));
+    }));
 }
 
 // ── 관리자: 학생 명단 (AIEP 아이디). 엑셀 파일을 올리면 파일 안의 아이디만 골라 넣는다

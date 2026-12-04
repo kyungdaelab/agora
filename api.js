@@ -10,6 +10,7 @@
 //   decideTeacher(id, ok)   → 승인(true) / 거절(false)       (관리자만)
 //   allowedList() · allowedAdd([{ email, name, duty }]) · allowedRemove(email)
 //                           → 미리 등록한 선생님 명단. 명단의 메일로 로그인하면 승인 없이 바로 선생님 (관리자만)
+//   allowedGrant(email, 'admin' | 'club', on) → 명단의 선생님에게 권한을 미리 준다. 아직 안 들어온 사람은 처음 로그인할 때 받는다
 //   studentIds() · studentIdsAdd([email]) · studentIdsRemove(email) · studentIdsClear()
 //                           → 학생 명단(AIEP 아이디). 명단이 있으면 명단의 아이디만 학생으로 가입할 수 있다 (관리자만)
 //   staffList() · setAdmin(id, on) → 들어와 있는 선생님 목록, 관리자 지정 · 해제 (관리자만)
@@ -38,7 +39,7 @@ const demo = {
     const s = load(), email = 'example@' + ALLOWED_DOMAIN;
     const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
     const ids = s.studentIds ?? [], isStudent = ids.includes(email);
-    s.me = listed ? { kind: 'teacher', role: 'teacher', email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
+    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: listed.club ? ['club'] : [], email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
   },
   async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, joined: false })); },
@@ -51,10 +52,11 @@ const demo = {
   },
   async studentIdsRemove(email) { const s = load(); s.studentIds = (s.studentIds ?? []).filter((e) => e !== email); save(s); },
   async studentIdsClear() { const s = load(); s.studentIds = []; save(s); },
-  async allowedList() { return load().allowed ?? []; },
+  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, ...a })); },
+  async allowedGrant(email, grant, on) { const s = load(); s.allowed.find((a) => a.email === email)[grant] = on; save(s); },
   async allowedAdd(rows) {
     const s = load(); s.allowed ??= [];
-    for (const r of rows) { s.allowed = s.allowed.filter((a) => a.email !== r.email); s.allowed.push({ ...r, joined: false }); }
+    for (const r of rows) { const old = s.allowed.find((a) => a.email === r.email); s.allowed = s.allowed.filter((a) => a.email !== r.email); s.allowed.push({ ...old, ...r, joined: false }); }
     s.waiting = s.waiting.filter((w) => !rows.some((r) => r.email === w.email));
     save(s);
   },
@@ -122,6 +124,7 @@ const real = {
   allowedList: () => rpc('sr_allowed_list'),
   allowedAdd: (rows) => rpc('sr_allowed_add', { p_rows: rows }),
   allowedRemove: (email) => rpc('sr_allowed_remove', { p_email: email }),
+  allowedGrant: (email, grant, on) => rpc('sr_allowed_grant', { p_email: email, p_grant: grant, p_on: on }),
   staffList: () => rpc('sr_staff_list'),
   setAdmin: (id, on) => rpc('sr_set_admin', { p_user: id, p_on: on }),
   setRole: (id, role, on) => rpc('sr_set_role', { p_user: id, p_role: role, p_on: on }),

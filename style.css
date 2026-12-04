@@ -182,3 +182,4 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fold .pad .acts { margin-bottom: 14px; }
 .fold .pad textarea { margin-bottom: 8px; }
 .fold .scroll { max-height: 360px; overflow-y: auto; }
+.panel .item span.tag { display: inline-block; margin-left: 6px; }
