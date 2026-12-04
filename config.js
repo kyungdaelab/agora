@@ -1,10 +1,7 @@
 // 교무실 홈페이지 설정. 여기 값만 바꾸면 된다.
 
-// 화면 왼쪽 위에 보이는 이름
-//   SITE_NAME : 로그인 화면과 학생 화면 (학생 · 선생님이 함께 들어오는 입구)
-//   STAFF_NAME: 선생님이 로그인한 뒤
+// 화면 왼쪽 위에 보이는 이름 (학생 · 선생님 모두 같은 이름을 본다. '온라인 교무실'은 방 이름으로 쓴다)
 export const SITE_NAME = '회현 아고라';
-export const STAFF_NAME = '온라인 교무실';
 
 // 로그인을 허용하는 구글 계정 주소 끝자리 (교육청 AIEP 계정)
 export const ALLOWED_DOMAIN = 'ai.jbedu.kr';

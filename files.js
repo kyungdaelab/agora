@@ -1,4 +1,4 @@
-// 자료실 — 학사 · 업무 자료와 IB 자료로 가는 링크 모음 (선생님 전용)
+// 온라인 교무실(자료실) — 학사 · 업무 자료와 IB 자료로 가는 링크 모음 (선생님 전용)
 //   선생님: 묶음을 골라 링크를 연다. "개인정보" 표시가 있는 자료는 누를 때 서버가 주소를 주고 열람 기록을 남긴다
 //   관리자: "고치기"를 켜면 묶음 · 링크를 넣고 고치고 지울 수 있고, 열람 기록을 볼 수 있다
 import { rs } from './files-api.js';
@@ -44,7 +44,7 @@ export async function mountFiles(root, me) {
 
     const tools = B.canEdit ? `<div class="dy-row rs-admin">
         <button class="btn small ${editing ? '' : 'ghost'}" data-act="toggle">${editing ? '고치기 끝내기' : '고치기'}</button>
-        <button class="btn small ghost" data-act="log">열람 기록</button>
+        ${B.canLog ?? B.canEdit ? '<button class="btn small ghost" data-act="log">열람 기록</button>' : ''}
         ${editing ? `<button class="btn small ghost" data-act="newLink">링크 넣기</button><button class="btn small ghost" data-act="newTop">큰 묶음 넣기</button>
           ${top ? '<button class="btn small ghost" data-act="newSub">작은 묶음 넣기</button>' : ''}
           ${cur ? `<button class="btn small ghost" data-act="editPage">'${esc(page(cur).title)}' 이름 고치기</button><button class="btn small danger" data-act="delPage">'${esc(page(cur).title)}' 지우기</button>` : ''}` : ''}
@@ -104,7 +104,7 @@ export async function mountFiles(root, me) {
     log: async () => {
       try {
         const rows = await rs.logList(me);
-        $('rs-main').innerHTML = `<div class="dy-row rs-admin"><button class="btn small ghost" data-act="cancel">← 자료실로</button></div>
+        $('rs-main').innerHTML = `<div class="dy-row rs-admin"><button class="btn small ghost" data-act="cancel">← 온라인 교무실로</button></div>
           <div class="card"><h2>개인정보 자료 열람 기록</h2><p class="muted">최근 200건까지 보입니다.</p>
           <div class="scroll"><table><tr><th>때</th><th>누가</th><th>자료</th></tr>${rows.map((r) => `<tr><td class="nowrap">${esc(r.at)}</td><td>${esc(r.name)} <span class="muted">${esc(r.email)}</span></td><td>${esc(r.title)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">아직 기록이 없어요</td></tr>'}</table></div></div>`;
       } catch (e) { toast(e); }

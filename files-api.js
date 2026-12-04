@@ -26,7 +26,9 @@ function seed() {
 }
 const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed();
 const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-const admin = (me) => { if (me.role !== 'admin') fail('관리자만 할 수 있습니다'); };
+const isAdmin = (me) => me.role === 'admin';
+const canEdit = (me) => isAdmin(me) || (me.roles ?? []).includes('files');
+const admin = (me) => { if (!canEdit(me)) fail('관리자나 자료관리자만 할 수 있습니다'); };
 const checkUrl = (p) => {
   if (!/^https:\/\/\S+$/.test(p.url ?? '')) fail('주소는 https:// 로 시작해야 합니다');
   if (p.embed && !p.url.startsWith('https://docs.google.com/')) fail('화면에 끼워 넣기는 구글 문서 · 시트 주소만 됩니다');
@@ -37,14 +39,14 @@ const demo = {
   async boot(me) {
     if (me.kind !== 'teacher') fail('선생님만 볼 수 있습니다');
     const s = load(); save(s);      // 예시 자료의 id 가 다시 열 때마다 바뀌지 않게 처음에 한 번 저장한다
-    return { canEdit: me.role === 'admin', pages: s.pages, links: s.links.map((l) => (l.private ? { ...l, url: null } : l)) };
+    return { canEdit: canEdit(me), canLog: isAdmin(me), pages: s.pages, links: s.links.map((l) => (l.private ? { ...l, url: null } : l)) };
   },
   async open(me, id) {
     const s = load(), l = s.links.find((x) => x.id === id) ?? fail('자료를 찾을 수 없습니다');
     if (l.private) { s.log.unshift({ name: me.name, email: me.email ?? '', title: l.title, at: new Date().toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) }); save(s); }
     return l.url;
   },
-  async logList(me) { admin(me); return load().log; },
+  async logList(me) { if (!isAdmin(me)) fail('관리자만 볼 수 있습니다'); return load().log; },
   async savePage(me, p) {
     admin(me); if (!p.title?.trim()) fail('이름을 적어 주세요');
     const s = load();

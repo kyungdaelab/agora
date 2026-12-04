@@ -3,6 +3,7 @@
 //   state: 'link'(지금은 기존 사이트로 연결) · 'soon'(자리만 준비) · 'app'(교무실 안에 새로 만든 화면)
 //   url  : 지금 쓰는 기존 사이트 주소
 export const ROOMS = [
+  { id: 'files', name: '온라인 교무실', who: 'teacher', state: 'app', tag: '선생님 전용', desc: '학사 · 업무 자료와 IB 자료' },
   {
     id: 'atlas', name: '회현 아틀라스', who: 'teacher', state: 'link',
     desc: '단원 계획서와 평가 달력',
@@ -21,7 +22,6 @@ export const ROOMS = [
     url: 'https://kyungdaelab.github.io/',
     note: '수업 아틀리에는 수업 공간 사이트에 있습니다. 그쪽에서 "구글 로그인"을 한 번 누르면 여기서 쓰는 것과 같은 구글 계정으로 들어갑니다.',
   },
-  { id: 'files', name: '자료실', who: 'teacher', state: 'app', tag: '선생님 전용', desc: '학사 · 업무 자료와 IB 자료' },
   { id: 'health', name: '보건실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'library', name: '도서실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'afterschool', name: '자율동아리', sub: '방과후', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },

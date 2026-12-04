@@ -2,7 +2,7 @@
 //   (로그인 전) 선생님 / 학생 고르기 → 구글 로그인
 //   (처음 온 사람) 선생님: 신청 → 관리자 승인 대기,  학생: 학번 · 이름 적고 바로 사용
 //   (로그인 후) 첫 화면(방 카드) · 방 안 · 관리자의 승인 목록
-import { SITE_NAME, STAFF_NAME, ALLOWED_DOMAIN } from './config.js';
+import { SITE_NAME, ALLOWED_DOMAIN } from './config.js';
 import { ROOMS } from './rooms.js';
 import { api, DEMO, wanted } from './api.js';
 import { mountDynamis } from './dynamis.js';
@@ -39,7 +39,7 @@ const kindName = (me) => (me.kind === 'student' ? '학생' : me.role === 'admin'
 
 function frame(me, ...body) {
   const signedIn = me.kind !== 'none';
-  const title = me.kind === 'teacher' ? STAFF_NAME : SITE_NAME;   // 선생님으로 들어온 뒤에만 '온라인 교무실'
+  const title = SITE_NAME;
   document.title = title;
   return [
     DEMO && h('div', { class: 'demo' }, h('div', { class: 'wrap' }, '연습 모드입니다. 실제 구글 로그인 없이 화면만 둘러봅니다. 여기서 적은 내용은 이 컴퓨터에만 남습니다.')),
@@ -93,7 +93,7 @@ function joinView(me) {
     h('section', { class: 'hero' }, h('h1', {}, teacher ? '선생님 신청' : '학생 가입')),
     h('form', { class: 'box', onsubmit: submit },
       h('h2', {}, teacher ? '이름과 담당을 적어 주세요' : '학번과 이름을 적어 주세요'),
-      h('p', {}, teacher ? '관리자가 확인하고 승인하면 교무실에 들어올 수 있습니다.' : '한 번만 적으면 다음부터는 바로 들어옵니다.'),
+      h('p', {}, teacher ? '관리자가 확인하고 승인하면 선생님 화면에 들어올 수 있습니다.' : '한 번만 적으면 다음부터는 바로 들어옵니다.'),
       h('label', { htmlFor: 'a' }, teacher ? '이름' : '학번'), a,
       h('label', { htmlFor: 'b' }, teacher ? '담당 교과 · 업무' : '이름'), b,
       err,
@@ -109,7 +109,7 @@ function waitView(me) {
     h('section', { class: 'hero' }, h('h1', {}, rejected ? '승인되지 않았습니다' : '승인을 기다리는 중입니다')),
     h('div', { class: 'box' },
       h('h2', {}, me.name ? me.name + ' 선생님' : '선생님'),
-      h('p', {}, rejected ? '신청이 승인되지 않았습니다. 관리자에게 문의해 주세요.' : '관리자가 승인하면 이 화면이 교무실 첫 화면으로 바뀝니다. 승인 뒤에 다시 들어와 주세요.'),
+      h('p', {}, rejected ? '신청이 승인되지 않았습니다. 관리자에게 문의해 주세요.' : '관리자가 승인하면 이 화면이 선생님 첫 화면으로 바뀝니다. 승인 뒤에 다시 들어와 주세요.'),
       h('div', { class: 'row' },
         !rejected && h('button', { class: 'btn ghost', onclick: (e) => run(e.target, async () => {}) }, '다시 확인'),
         DEMO && !rejected && h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.demoApprove()) }, '(연습) 승인된 것으로 보기'))));
@@ -117,6 +117,11 @@ function waitView(me) {
 
 // ── 관리자: 선생님 명단 (미리 넣어 두면 그 계정은 신청 · 승인 없이 바로 들어온다)
 // 한 줄에 한 명 "아이디 또는 메일, 이름, 담당". 엑셀 · 시트에서 복사해 붙여도 된다(칸은 쉼표나 탭으로 구분)
+// 방 관리자 역할 (총 관리자가 준다): [서버에 저장되는 이름, 화면에 보이는 이름, 할 수 있는 일]
+const ROOM_ROLES = [
+  ['club', '창체관리자', '창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.'],
+  ['files', '자료관리자', '온라인 교무실에 묶음과 자료 링크를 넣고, 고치고, 지울 수 있습니다. (열람 기록은 관리자만 봅니다)'],
+];
 let rosterOpen = false;   // 명단을 펴 둔 채로 넣고 빼도 접히지 않게 기억한다
 function parseRoster(text) {
   return text.split(/\r?\n/).map((line) => line.split(/[,\t]/).map((x) => x.trim())).filter((c) => c[0]).map(([id, name = '', duty = '']) => {
@@ -147,10 +152,11 @@ function rosterPanel(list) {
         if (sure(a[key] ? `${who} 님의 ${label} 권한을 거둘까요?` : `${who} 님에게 ${label} 권한을 줄까요?\n${about}${when}`)) run(e.target, () => api.allowedGrant(a.email, key, !a[key]), err);
       } }, a[key] ? `${label} 해제` : `${label} 지정`);
       return h('div', { class: 'item' },
-        h('div', {}, h('b', {}, who), a.duty && ` · ${a.duty}`, ' ', a.admin && h('span', { class: 'tag' }, '관리자'), ' ', a.club && !a.admin && h('span', { class: 'tag' }, '창체관리자'),
+        h('div', {}, h('b', {}, who), a.duty && ` · ${a.duty}`, ' ', a.admin && h('span', { class: 'tag' }, '관리자'),
+          ROOM_ROLES.map(([key, label]) => a[key] && !a.admin && h('span', { class: 'tag' }, label)),
           h('span', {}, `${a.email} · ${a.joined ? '들어옴' : '아직 로그인 안 함'}`)),
         h('div', { class: 'acts' },
-          !a.admin && grant('club', '창체관리자', '창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.'),
+          ROOM_ROLES.map(([key, label, about]) => !a.admin && grant(key, label, about)),
           grant('admin', '관리자', '관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.'),
           h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기')));
     }));
@@ -204,14 +210,15 @@ function staffPanel(list, me) {
       const ask = isAdmin ? `${t.name} 님의 관리자 권한을 해제할까요?${self ? '\n해제하면 이 화면의 관리 기능을 더는 쓸 수 없습니다.' : ''}`
         : `${t.name} 님을 관리자로 지정할까요?\n관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.`;
       // 방 관리자 역할: 총 관리자가 준다. 서버에 0004_clubs.sql 을 실행하기 전에는 roles 가 없어 버튼을 숨긴다
-      const club = (t.roles ?? []).includes('club');
-      const askClub = club ? `${t.name} 님의 창체관리자 역할을 거둘까요?`
-        : `${t.name} 님을 창체관리자로 지정할까요?\n창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.`;
+      const has = (key) => (t.roles ?? []).includes(key);
       return h('div', { class: 'item' },
-        h('div', {}, h('b', {}, t.name), t.duty && ` · ${t.duty}`, ' ', isAdmin && h('span', { class: 'tag' }, '관리자'), ' ', club && h('span', { class: 'tag' }, '창체관리자'),
+        h('div', {}, h('b', {}, t.name), t.duty && ` · ${t.duty}`, ' ', isAdmin && h('span', { class: 'tag' }, '관리자'),
+          ROOM_ROLES.map(([key, label]) => has(key) && !isAdmin && h('span', { class: 'tag' }, label)),
           h('span', {}, t.email + (self ? ' · 나' : ''))),
         h('div', { class: 'acts' },
-          t.roles && !isAdmin && h('button', { class: 'btn small ' + (club ? 'danger' : 'ghost'), onclick: (e) => { if (sure(askClub)) run(e.target, () => api.setRole(t.id, 'club', !club)); } }, club ? '창체관리자 해제' : '창체관리자 지정'),
+          ROOM_ROLES.map(([key, label, about]) => t.roles && !isAdmin && h('button', { class: 'btn small ' + (has(key) ? 'danger' : 'ghost'), onclick: (e) => {
+            if (sure(has(key) ? `${t.name} 님의 ${label} 역할을 거둘까요?` : `${t.name} 님을 ${label}로 지정할까요?\n${about}`)) run(e.target, () => api.setRole(t.id, key, !has(key)));
+          } }, has(key) ? `${label} 해제` : `${label} 지정`)),
           h('button', { class: 'btn small ' + (isAdmin ? 'danger' : 'ghost'), onclick: (e) => { if (sure(ask)) run(e.target, () => api.setAdmin(t.id, !isAdmin)); } }, isAdmin ? '관리자 해제' : '관리자로 지정')));
     }));
 }

@@ -39,7 +39,7 @@ const demo = {
     const s = load(), email = 'example@' + ALLOWED_DOMAIN;
     const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
     const ids = s.studentIds ?? [], isStudent = ids.includes(email);
-    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: listed.club ? ['club'] : [], email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
+    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files'].filter((r) => listed[r]), email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
   },
   async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, joined: false })); },
@@ -52,7 +52,7 @@ const demo = {
   },
   async studentIdsRemove(email) { const s = load(); s.studentIds = (s.studentIds ?? []).filter((e) => e !== email); save(s); },
   async studentIdsClear() { const s = load(); s.studentIds = []; save(s); },
-  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, ...a })); },
+  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, files: false, ...a })); },
   async allowedGrant(email, grant, on) { const s = load(); s.allowed.find((a) => a.email === email)[grant] = on; save(s); },
   async allowedAdd(rows) {
     const s = load(); s.allowed ??= [];

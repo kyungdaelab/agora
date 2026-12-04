@@ -192,7 +192,7 @@ export async function mountDynamis(root, me) {
       <div class="card"><h3>단원별 신청 현황</h3><div class="scroll"><table><tr><th>학년</th><th>단원</th><th>지도교사</th><th>신청</th><th>승인</th></tr>${d.menu.map((m) => `<tr><td>${m.grade}</td><td>${esc(m.label)}</td><td>${esc(m.teacher || '미정')}</td><td>${m.applied}</td><td>${m.approved}</td></tr>`).join('')}</table></div></div>
       <div class="row2"><div class="card"><h3>계획서 미제출 (${d.noPlan.length})</h3>${d.noPlan.map((s) => `<div class="muted">${s.grade} ${s.cls}반 ${esc(s.name)}</div>`).join('') || '<div class="muted">없음</div>'}</div>
       <div class="card"><h3>승인 후 성찰 미제출 (${d.noRefl.length})</h3>${d.noRefl.map((p) => `<div class="muted">${p['학년']} ${esc(p['이름'])} · ${esc(p['선택 단원'])}</div>`).join('') || '<div class="muted">없음</div>'}</div></div>
-      <p class="muted">학생 수는 교무실에 가입한 학생을 기준으로 셉니다.</p>`;
+      <p class="muted">학생 수는 회현 아고라에 가입한 학생을 기준으로 셉니다.</p>`;
   }
   async function final() {
     main.innerHTML = loading; const d = await summary();
