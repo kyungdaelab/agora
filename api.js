@@ -1,0 +1,109 @@
+// 로그인 · 가입 · 승인을 맡는 곳.
+// config.js 에 Supabase 값이 있으면 실제 서버(구글 로그인)를 쓰고, 없으면 연습 모드(이 브라우저에만 저장)로 동작한다.
+// 두 방식 모두 같은 이름의 기능을 내놓는다:
+//   whoami()                → { kind: 'none' | 'new' | 'pending' | 'rejected' | 'teacher' | 'student', name, role, email }
+//   signIn(want)            → 구글 로그인 (want: 'teacher' | 'student')
+//   wanted()                → 로그인할 때 고른 쪽
+//   signOut()
+//   applyTeacher(name, duty) · signupStudent(code, name)
+//   pendingTeachers()       → [{ id, name, duty, email, at }]  (관리자만)
+//   decideTeacher(id, ok)   → 승인(true) / 거절(false)       (관리자만)
+//   allowedList() · allowedAdd([{ email, name, duty }]) · allowedRemove(email)
+//                           → 미리 등록한 선생님 명단. 명단의 메일로 로그인하면 승인 없이 바로 선생님 (관리자만)
+//   staffList() · setAdmin(id, on) → 들어와 있는 선생님 목록, 관리자 지정 · 해제 (관리자만)
+import { SUPABASE_URL, SUPABASE_KEY, ALLOWED_DOMAIN } from './config.js';
+
+// 주소 끝에 ?demo 를 붙여도 연습 모드로 열린다 (실제 자료를 건드리지 않고 화면을 둘러볼 때)
+export const DEMO = !(SUPABASE_URL && SUPABASE_KEY) || new URLSearchParams(location.search).has('demo');
+const WANT = 'sr_want';
+export const wanted = () => localStorage.getItem(WANT) || 'teacher';
+
+// ───────── 연습 모드 ─────────
+const KEY = 'sr_demo';
+const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? {
+  me: null,
+  waiting: [
+    { id: 'w1', name: '김하늘', duty: '국어', email: 'sky@' + ALLOWED_DOMAIN, at: '오늘' },
+    { id: 'w2', name: '박누리', duty: '보건', email: 'nuri@' + ALLOWED_DOMAIN, at: '어제' },
+  ],
+};
+const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
+
+const demo = {
+  async whoami() { return load().me ?? { kind: 'none' }; },
+  async signIn(want) {
+    localStorage.setItem(WANT, want);
+    const s = load(), email = 'example@' + ALLOWED_DOMAIN;
+    const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
+    s.me = listed ? { kind: 'teacher', role: 'teacher', email, name: listed.name || 'example' } : { kind: 'new', email };
+    save(s);
+  },
+  async allowedList() { return load().allowed ?? []; },
+  async allowedAdd(rows) {
+    const s = load(); s.allowed ??= [];
+    for (const r of rows) { s.allowed = s.allowed.filter((a) => a.email !== r.email); s.allowed.push({ ...r, joined: false }); }
+    s.waiting = s.waiting.filter((w) => !rows.some((r) => r.email === w.email));
+    save(s);
+  },
+  async allowedRemove(email) { const s = load(); s.allowed = (s.allowed ?? []).filter((a) => a.email !== email); save(s); },
+  async staffList() {
+    const s = load();
+    s.staff ??= [{ id: 't2', name: '김국어', duty: '국어', email: 'korean@' + ALLOWED_DOMAIN, role: 'teacher' }, { id: 't3', name: '박사회', duty: '사회', email: 'social@' + ALLOWED_DOMAIN, role: 'teacher' }];
+    save(s);
+    return [{ id: 'me', name: s.me.name, duty: s.me.duty ?? '', email: s.me.email ?? 'example@' + ALLOWED_DOMAIN, role: s.me.role }, ...s.staff];
+  },
+  async setAdmin(id, on) {
+    const s = load(), role = on ? 'admin' : 'teacher';
+    if (id === 'me') { if (!on && !s.staff.some((t) => t.role === 'admin')) throw new Error('관리자가 한 명은 남아 있어야 합니다. 먼저 다른 선생님을 관리자로 지정해 주세요'); s.me.role = role; }
+    else s.staff.find((t) => t.id === id).role = role;
+    save(s);
+  },
+  async signOut() { const s = load(); s.me = null; save(s); },
+  async applyTeacher(name, duty) { const s = load(); s.me = { ...s.me, kind: 'pending', name, duty }; save(s); },
+  async signupStudent(code, name) { const s = load(); s.me = { ...s.me, kind: 'student', name, code }; save(s); },
+  async pendingTeachers() { return load().waiting; },
+  async decideTeacher(id) { const s = load(); s.waiting = s.waiting.filter((w) => w.id !== id); save(s); },
+  // 연습 모드에서만: 관리자가 승인해 준 것으로 치고 관리자 화면까지 둘러본다
+  async demoApprove() { const s = load(); s.me = { ...s.me, kind: 'teacher', role: 'admin' }; save(s); },
+};
+
+// ───────── 실제 서버 (Supabase + 구글 로그인) ─────────
+let clientPromise = null;
+const client = () => (clientPromise ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm')
+  .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_KEY)));
+export async function rpc(name, args) {
+  const { data, error } = await (await client()).rpc(name, args);
+  if (error) throw new Error(error.message || '서버와 연결하지 못했어요. 잠시 뒤 다시 해 보세요');
+  return data;
+}
+
+const real = {
+  async whoami() {
+    const c = await client();
+    const { data } = await c.auth.getSession();
+    if (!data.session) return { kind: 'none' };
+    return rpc('sr_whoami');
+  },
+  async signIn(want) {
+    localStorage.setItem(WANT, want);
+    const c = await client();
+    // hd: 구글 로그인 창에 교육청 계정만 보이게 한다 (실제 검사는 서버가 한 번 더 한다)
+    const { error } = await c.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: location.origin + location.pathname, queryParams: { hd: ALLOWED_DOMAIN, prompt: 'select_account' } },
+    });
+    if (error) throw new Error('구글 로그인 화면을 열지 못했어요. 잠시 뒤 다시 해 보세요');
+  },
+  async signOut() { await (await client()).auth.signOut(); },
+  applyTeacher: (name, duty) => rpc('sr_teacher_apply', { p_name: name, p_duty: duty }),
+  signupStudent: (code, name) => rpc('sr_student_signup', { p_code: code, p_name: name }),
+  pendingTeachers: () => rpc('sr_pending_teachers'),
+  decideTeacher: (id, ok) => rpc('sr_decide_teacher', { p_user: id, p_ok: ok }),
+  allowedList: () => rpc('sr_allowed_list'),
+  allowedAdd: (rows) => rpc('sr_allowed_add', { p_rows: rows }),
+  allowedRemove: (email) => rpc('sr_allowed_remove', { p_email: email }),
+  staffList: () => rpc('sr_staff_list'),
+  setAdmin: (id, on) => rpc('sr_set_admin', { p_user: id, p_on: on }),
+};
+
+export const api = DEMO ? demo : real;

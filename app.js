@@ -1,0 +1,213 @@
+// 교무실 홈페이지의 화면. 주소 끝의 #/… 에 따라 화면을 바꿔 그린다.
+//   (로그인 전) 선생님 / 학생 고르기 → 구글 로그인
+//   (처음 온 사람) 선생님: 신청 → 관리자 승인 대기,  학생: 학번 · 이름 적고 바로 사용
+//   (로그인 후) 첫 화면(방 카드) · 방 안 · 관리자의 승인 목록
+import { SITE_NAME, STAFF_NAME, ALLOWED_DOMAIN } from './config.js';
+import { ROOMS } from './rooms.js';
+import { api, DEMO, wanted } from './api.js';
+import { mountDynamis } from './dynamis.js';
+
+const app = document.getElementById('app');
+document.title = SITE_NAME;
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter((x) => x != null && x !== false));
+  return e;
+}
+// 버튼을 누르면: 두 번 눌리지 않게 하고, 오류는 errBox 에 보여 준 뒤 화면을 다시 그린다
+async function run(btn, work, errBox) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try { await work(); await draw(); }
+  catch (e) { if (errBox) errBox.textContent = e?.message || String(e); else alert(e?.message || String(e)); }
+  finally { btn.disabled = false; }
+}
+
+const kindName = (me) => (me.kind === 'student' ? '학생' : me.role === 'admin' ? '관리자' : '선생님');
+
+function frame(me, ...body) {
+  const signedIn = me.kind !== 'none';
+  const title = me.kind === 'teacher' ? STAFF_NAME : SITE_NAME;   // 선생님으로 들어온 뒤에만 '온라인 교무실'
+  document.title = title;
+  return [
+    DEMO && h('div', { class: 'demo' }, h('div', { class: 'wrap' }, '연습 모드입니다. 실제 구글 로그인 없이 화면만 둘러봅니다. 여기서 적은 내용은 이 컴퓨터에만 남습니다.')),
+    h('div', { class: 'wrap' },
+      h('header', { class: 'top' },
+        h('a', { class: 'brand', href: '#/' }, title),
+        signedIn && h('div', { class: 'who' },
+          (me.kind === 'teacher' || me.kind === 'student') && h('span', { class: 'tag' }, kindName(me)),
+          me.name && h('span', {}, me.name),
+          h('button', { class: 'btn ghost small', onclick: (e) => run(e.target, () => api.signOut()) }, '로그아웃'))),
+      ...body),
+  ];
+}
+
+// ── 로그인 전: 선생님 / 학생 고르기
+function loginView(me) {
+  const choice = (want, title, text) => h('div', { class: 'choice' },
+    h('h2', {}, title), h('p', {}, text),
+    h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.signIn(want)) }, '구글 계정으로 로그인'));
+  return frame(me,
+    h('section', { class: 'hero' },
+      h('h1', {}, '우리 학교 일을', h('br'), '한곳에서.'),
+      h('p', {}, `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다. 선생님인지 학생인지 먼저 골라 주세요.`)),
+    h('section', { class: 'choose' },
+      choice('teacher', '선생님', '처음 로그인하면 이름과 담당을 적어 신청하고, 관리자가 승인한 뒤부터 쓸 수 있습니다.'),
+      choice('student', '학생', '처음 로그인하면 학번과 이름을 적고 바로 쓸 수 있습니다.')));
+}
+
+// ── 처음 온 사람: 선생님 신청 / 학생 가입
+function joinView(me) {
+  const teacher = wanted() === 'teacher';
+  const a = h('input', { id: 'a', autocomplete: 'off', inputMode: teacher ? 'text' : 'numeric', placeholder: teacher ? '예: 홍길동' : '예: 20315' });
+  const b = h('input', { id: 'b', autocomplete: 'off', placeholder: teacher ? '예: 미술, 2학년 3반 담임' : '예: 홍길동' });
+  const err = h('p', { class: 'err', role: 'alert' });
+  const submit = (e) => {
+    e.preventDefault();
+    const x = a.value.trim(), y = b.value.trim();
+    if (!x || !y) { err.textContent = '두 칸을 모두 적어 주세요.'; return; }
+    if (!teacher && !/^\d{4,6}$/.test(x)) { err.textContent = '학번은 숫자로 적어 주세요. (예: 20315)'; return; }
+    run(e.submitter, () => (teacher ? api.applyTeacher(x, y) : api.signupStudent(x, y)), err);
+  };
+  return frame(me,
+    h('section', { class: 'hero' }, h('h1', {}, teacher ? '선생님 신청' : '학생 가입')),
+    h('form', { class: 'box', onsubmit: submit },
+      h('h2', {}, teacher ? '이름과 담당을 적어 주세요' : '학번과 이름을 적어 주세요'),
+      h('p', {}, teacher ? '관리자가 확인하고 승인하면 교무실에 들어올 수 있습니다.' : '한 번만 적으면 다음부터는 바로 들어옵니다.'),
+      h('label', { htmlFor: 'a' }, teacher ? '이름' : '학번'), a,
+      h('label', { htmlFor: 'b' }, teacher ? '담당 교과 · 업무' : '이름'), b,
+      err,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'submit' }, teacher ? '신청하기' : '가입하기'),
+        h('button', { class: 'link', type: 'button', onclick: (e) => run(e.target, () => api.signOut()) }, '다른 쪽으로 다시 로그인'))));
+}
+
+// ── 선생님: 승인 기다리는 중 / 거절됨
+function waitView(me) {
+  const rejected = me.kind === 'rejected';
+  return frame(me,
+    h('section', { class: 'hero' }, h('h1', {}, rejected ? '승인되지 않았습니다' : '승인을 기다리는 중입니다')),
+    h('div', { class: 'box' },
+      h('h2', {}, me.name ? me.name + ' 선생님' : '선생님'),
+      h('p', {}, rejected ? '신청이 승인되지 않았습니다. 관리자에게 문의해 주세요.' : '관리자가 승인하면 이 화면이 교무실 첫 화면으로 바뀝니다. 승인 뒤에 다시 들어와 주세요.'),
+      h('div', { class: 'row' },
+        !rejected && h('button', { class: 'btn ghost', onclick: (e) => run(e.target, async () => {}) }, '다시 확인'),
+        DEMO && !rejected && h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.demoApprove()) }, '(연습) 승인된 것으로 보기'))));
+}
+
+// ── 관리자: 선생님 명단 (미리 넣어 두면 그 계정은 신청 · 승인 없이 바로 들어온다)
+// 한 줄에 한 명 "아이디 또는 메일, 이름, 담당". 엑셀 · 시트에서 복사해 붙여도 된다(칸은 쉼표나 탭으로 구분)
+let rosterOpen = false;   // 명단을 펴 둔 채로 넣고 빼도 접히지 않게 기억한다
+function parseRoster(text) {
+  return text.split(/\r?\n/).map((line) => line.split(/[,\t]/).map((x) => x.trim())).filter((c) => c[0]).map(([id, name = '', duty = '']) => {
+    const email = (id.includes('@') ? id : id + '@' + ALLOWED_DOMAIN).toLowerCase();
+    if (!email.endsWith('@' + ALLOWED_DOMAIN) || /\s/.test(email)) throw new Error(`교육청 계정(@${ALLOWED_DOMAIN})이 아닌 줄이 있어요: ${id}`);
+    return { email, name, duty };
+  });
+}
+function rosterPanel(list) {
+  const box = h('textarea', { id: 'roster', rows: 4, placeholder: `kdyok0328@${ALLOWED_DOMAIN}\nabc1234@${ALLOWED_DOMAIN}, 김하늘, 국어` });
+  const err = h('p', { class: 'err', role: 'alert' });
+  const add = (e) => {
+    let rows;
+    try { rows = parseRoster(box.value); } catch (x) { err.textContent = x.message; return; }
+    if (!rows.length) { err.textContent = '한 줄에 한 명씩 적어 주세요.'; return; }
+    run(e.target, () => api.allowedAdd(rows), err);
+  };
+  return h('details', { class: 'panel fold', open: rosterOpen, ontoggle: (e) => { rosterOpen = e.target.open; } },
+    h('summary', {}, `선생님 명단 ${list.length}명`, h('span', {}, '여기 있는 계정은 승인 없이 바로 들어옵니다')),
+    h('div', { class: 'pad' },
+      h('label', { htmlFor: 'roster' }, '명단 넣기 — 한 줄에 메일 하나씩. 이름과 담당은 쉼표 뒤에 적어도 되고 비워도 됩니다'),
+      box, err,
+      h('button', { class: 'btn small', onclick: add }, '명단에 넣기')),
+    list.map((a) => h('div', { class: 'item' },
+      h('div', {}, h('b', {}, a.name || a.email.split('@')[0]), a.duty && ` · ${a.duty}`, h('span', {}, `${a.email} · ${a.joined ? '들어옴' : '아직 로그인 안 함'}`)),
+      h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기'))));
+}
+
+// ── 관리자: 들어와 있는 선생님 목록. 여기서 다른 선생님을 관리자로 지정하거나 해제한다
+let staffOpen = false;
+function staffPanel(list, me) {
+  const admins = list.filter((t) => t.role === 'admin').length;
+  return h('details', { class: 'panel fold', open: staffOpen, ontoggle: (e) => { staffOpen = e.target.open; } },
+    h('summary', {}, `들어온 선생님 ${list.length}명`, h('span', {}, `관리자 ${admins}명 · 관리자 권한을 나눌 수 있습니다`)),
+    list.map((t) => {
+      const isAdmin = t.role === 'admin', self = t.id === 'me' || t.id === me.id;
+      const ask = isAdmin ? `${t.name} 님의 관리자 권한을 해제할까요?${self ? '\n해제하면 이 화면의 관리 기능을 더는 쓸 수 없습니다.' : ''}`
+        : `${t.name} 님을 관리자로 지정할까요?\n관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.`;
+      return h('div', { class: 'item' },
+        h('div', {}, h('b', {}, t.name), t.duty && ` · ${t.duty}`, ' ', isAdmin && h('span', { class: 'tag' }, '관리자'), h('span', {}, t.email + (self ? ' · 나' : ''))),
+        h('button', { class: 'btn small ' + (isAdmin ? 'danger' : 'ghost'), onclick: (e) => { if (confirm(ask)) run(e.target, () => api.setAdmin(t.id, !isAdmin)); } }, isAdmin ? '관리자 해제' : '관리자로 지정'));
+    }));
+}
+
+// ── 첫 화면: 방 카드
+const canEnter = (room, me) => room.who === 'all' || me.kind === 'teacher';
+async function homeView(me) {
+  const admin = me.kind === 'teacher' && me.role === 'admin';
+  const waiting = admin ? await api.pendingTeachers() : [];
+  // 서버에 0003_admins.sql 을 아직 실행하지 않았으면 목록을 못 받는다. 그때는 이 칸만 빼고 나머지는 그대로 보여 준다
+  const staff = admin ? await api.staffList().catch(() => null) : null;
+  const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+  return frame(me,
+    h('section', { class: 'hero' },
+      h('p', { class: 'date' }, today),
+      h('h1', {}, me.name ? `${me.name}${me.kind === 'student' ? '' : ' 선생님'},` : '안녕하세요,', h('br'), '어디로 갈까요?')),
+    admin && h('p', { class: 'section' }, `승인을 기다리는 선생님 ${waiting.length}명`),
+    admin && h('div', { class: 'panel' },
+      waiting.length === 0 ? h('div', { class: 'empty' }, '기다리는 신청이 없습니다.') : waiting.map((w) => h('div', { class: 'item' },
+        h('div', {}, h('b', {}, w.name), ` · ${w.duty}`, h('span', {}, `${w.email} · ${w.at ?? ''}`)),
+        h('div', { class: 'acts' },
+          h('button', { class: 'btn small', onclick: (e) => run(e.target, () => api.decideTeacher(w.id, true)) }, '승인'),
+          h('button', { class: 'btn small danger', onclick: (e) => { if (confirm(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
+    admin && rosterPanel(await api.allowedList()),
+    staff && staffPanel(staff, me),
+    h('p', { class: 'section' }, '방'),
+    h('section', { class: 'rooms' }, ROOMS.filter((r) => canEnter(r, me)).map((r) => h('a', { class: 'room', href: '#/room/' + r.id },
+      h('h3', {}, r.name, r.sub && h('small', {}, r.sub)),
+      h('p', {}, r.desc),
+      h('div', { class: 'foot' },
+        h('span', { class: 'tag gray' }, { link: '기존 사이트로 연결', soon: '준비 중', app: '내년용 시험판' }[r.state]),
+        me.kind === 'teacher' && r.who === 'all' && h('span', { class: 'tag gray' }, '학생도 사용'))))));
+}
+
+// ── 방 안 (지금은 자리만)
+function roomView(me, room) {
+  if (room.state === 'app') return frame(me,
+    h('a', { class: 'back', href: '#/' }, '← 첫 화면'),
+    h('div', { class: 'roomhead' },
+      h('h1', {}, room.name),
+      room.url && h('a', { class: 'link', href: room.url, target: '_blank', rel: 'noopener' }, '올해 자료가 있는 기존 사이트 열기')),
+    h('div', { class: 'dy', id: 'dy' }));
+  return frame(me,
+    h('a', { class: 'back', href: '#/' }, '← 첫 화면'),
+    h('section', { class: 'hero', style: 'padding-top:24px' }, h('h1', {}, room.name, room.sub ? ` (${room.sub})` : '')),
+    h('div', { class: 'place' },
+      h('p', {}, room.state === 'link' ? room.note : '이 방은 자리만 준비해 두었습니다. 자료가 정해지면 여기에 화면을 넣습니다.'),
+      room.state === 'link' && h('a', { class: 'btn', href: room.url, target: '_blank', rel: 'noopener' }, '지금 쓰는 사이트 열기')));
+}
+
+async function draw() {
+  let me;
+  try { me = await api.whoami(); } catch (e) { me = { kind: 'none' }; console.warn(e); }
+  let view, room;
+  if (me.kind === 'none') view = loginView(me);
+  else if (me.kind === 'new') view = joinView(me);
+  else if (me.kind === 'pending' || me.kind === 'rejected') view = waitView(me);
+  else {
+    room = ROOMS.find((r) => location.hash === '#/room/' + r.id && canEnter(r, me));
+    view = room ? roomView(me, room) : await homeView(me);
+  }
+  app.replaceChildren(...view.filter(Boolean));
+  if (room?.id === 'dynamis') mountDynamis(document.getElementById('dy'), me);
+}
+addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
+draw();
