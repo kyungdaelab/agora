@@ -196,3 +196,8 @@ dialog.ask { border: 0; border-radius: 16px; padding: 24px; max-width: min(440px
 dialog.ask::backdrop { background: rgba(20, 20, 18, .45); }
 dialog.ask p { margin: 0 0 20px; white-space: pre-wrap; line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; }
 dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* 이수증 제출: 안내 글 · 탭 · 카드 사이를 띄운다 */
+.dy #rs-cert > .note { margin: 0 0 16px; }
+.dy #rs-cert > .dy-nav { margin-bottom: 16px; }
+.dy #rs-cert .card .dy-row { margin-top: 14px; }
