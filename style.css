@@ -165,3 +165,15 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fold textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fold .err { margin: 6px 0; }
 .fold .item:first-child { border-top: 1px solid var(--line); }
+/* ───────── 창체동아리 (다이나미스와 같은 틀을 쓰고, 여기에는 다른 것만) ───────── */
+.dy .pill.gray { background: #efede8; color: var(--sub); }
+.dy .cl-period { display: flex; gap: 8px 32px; flex-wrap: wrap; font-size: 14.5px; }
+.dy .cl-period b { margin-right: 8px; font-weight: 600; }
+.dy .cl-intro { margin: 2px 0 6px; white-space: pre-wrap; }
+.dy .grid .card .bar { margin: 12px 0 6px; }
+.dy .note.warn-box { background: #f8e3df; color: var(--danger); }
+.dy > div > .note, .dy #cl-main > .note { margin: 0 0 4px; }
+.dy .cl-tools { margin: 0 0 4px; }
+.dy .cl-closed > .grid { margin-top: 12px; }
+.dy .card h3 + p.muted { margin-bottom: 4px; }
+.panel .acts { flex-wrap: wrap; }

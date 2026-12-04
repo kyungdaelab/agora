@@ -6,6 +6,7 @@ import { SITE_NAME, STAFF_NAME, ALLOWED_DOMAIN } from './config.js';
 import { ROOMS } from './rooms.js';
 import { api, DEMO, wanted } from './api.js';
 import { mountDynamis } from './dynamis.js';
+import { mountClub } from './club.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -143,9 +144,16 @@ function staffPanel(list, me) {
       const isAdmin = t.role === 'admin', self = t.id === 'me' || t.id === me.id;
       const ask = isAdmin ? `${t.name} 님의 관리자 권한을 해제할까요?${self ? '\n해제하면 이 화면의 관리 기능을 더는 쓸 수 없습니다.' : ''}`
         : `${t.name} 님을 관리자로 지정할까요?\n관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.`;
+      // 방 관리자 역할: 총 관리자가 준다. 서버에 0004_clubs.sql 을 실행하기 전에는 roles 가 없어 버튼을 숨긴다
+      const club = (t.roles ?? []).includes('club');
+      const askClub = club ? `${t.name} 님의 창체관리자 역할을 거둘까요?`
+        : `${t.name} 님을 창체관리자로 지정할까요?\n창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.`;
       return h('div', { class: 'item' },
-        h('div', {}, h('b', {}, t.name), t.duty && ` · ${t.duty}`, ' ', isAdmin && h('span', { class: 'tag' }, '관리자'), h('span', {}, t.email + (self ? ' · 나' : ''))),
-        h('button', { class: 'btn small ' + (isAdmin ? 'danger' : 'ghost'), onclick: (e) => { if (confirm(ask)) run(e.target, () => api.setAdmin(t.id, !isAdmin)); } }, isAdmin ? '관리자 해제' : '관리자로 지정'));
+        h('div', {}, h('b', {}, t.name), t.duty && ` · ${t.duty}`, ' ', isAdmin && h('span', { class: 'tag' }, '관리자'), ' ', club && h('span', { class: 'tag' }, '창체관리자'),
+          h('span', {}, t.email + (self ? ' · 나' : ''))),
+        h('div', { class: 'acts' },
+          t.roles && !isAdmin && h('button', { class: 'btn small ' + (club ? 'danger' : 'ghost'), onclick: (e) => { if (confirm(askClub)) run(e.target, () => api.setRole(t.id, 'club', !club)); } }, club ? '창체관리자 해제' : '창체관리자 지정'),
+          h('button', { class: 'btn small ' + (isAdmin ? 'danger' : 'ghost'), onclick: (e) => { if (confirm(ask)) run(e.target, () => api.setAdmin(t.id, !isAdmin)); } }, isAdmin ? '관리자 해제' : '관리자로 지정')));
     }));
 }
 
@@ -175,7 +183,7 @@ async function homeView(me) {
       h('h3', {}, r.name, r.sub && h('small', {}, r.sub)),
       h('p', {}, r.desc),
       h('div', { class: 'foot' },
-        h('span', { class: 'tag gray' }, { link: '기존 사이트로 연결', soon: '준비 중', app: '내년용 시험판' }[r.state]),
+        h('span', { class: 'tag gray' }, r.tag ?? { link: '기존 사이트로 연결', soon: '준비 중', app: '사용 가능' }[r.state]),
         me.kind === 'teacher' && r.who === 'all' && h('span', { class: 'tag gray' }, '학생도 사용'))))));
 }
 
@@ -186,7 +194,7 @@ function roomView(me, room) {
     h('div', { class: 'roomhead' },
       h('h1', {}, room.name),
       room.url && h('a', { class: 'link', href: room.url, target: '_blank', rel: 'noopener' }, '올해 자료가 있는 기존 사이트 열기')),
-    h('div', { class: 'dy', id: 'dy' }));
+    h('div', { class: 'dy', id: 'room' }));
   return frame(me,
     h('a', { class: 'back', href: '#/' }, '← 첫 화면'),
     h('section', { class: 'hero', style: 'padding-top:24px' }, h('h1', {}, room.name, room.sub ? ` (${room.sub})` : '')),
@@ -207,7 +215,8 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  if (room?.id === 'dynamis') mountDynamis(document.getElementById('dy'), me);
+  const mount = { dynamis: mountDynamis, club: mountClub }[room?.id];
+  if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
 draw();

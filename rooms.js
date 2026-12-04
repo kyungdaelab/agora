@@ -10,7 +10,7 @@ export const ROOMS = [
     note: '내년용 새 아틀라스를 이 자리에 넣을 예정입니다. 그때까지는 지금 쓰는 사이트로 연결합니다.',
   },
   {
-    id: 'dynamis', name: '회현 다이나미스', who: 'all', state: 'app',
+    id: 'dynamis', name: '회현 다이나미스', who: 'all', state: 'app', tag: '내년용 시험판',
     desc: '봉사활동(SA) 계획과 성찰',
     url: 'https://script.google.com/a/macros/ai.jbedu.kr/s/AKfycbwf87XNE4AKE6-Q4OiOCGvyUa85SpulnezaW2vB_b1Ey-negC9JBClj310kC1ey_DnY/exec',
     note: '올해 자료는 지금 쓰는 사이트에 그대로 있습니다.',
@@ -18,5 +18,5 @@ export const ROOMS = [
   { id: 'health', name: '보건실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'library', name: '도서실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'afterschool', name: '자율동아리', sub: '방과후', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
-  { id: 'club', name: '창체동아리', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
+  { id: 'club', name: '창체동아리', who: 'all', state: 'app', tag: '동아리 신청', desc: '새 동아리 만들기와 신청' },
 ];

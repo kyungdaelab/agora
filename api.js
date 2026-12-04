@@ -50,7 +50,14 @@ const demo = {
     const s = load();
     s.staff ??= [{ id: 't2', name: '김국어', duty: '국어', email: 'korean@' + ALLOWED_DOMAIN, role: 'teacher' }, { id: 't3', name: '박사회', duty: '사회', email: 'social@' + ALLOWED_DOMAIN, role: 'teacher' }];
     save(s);
-    return [{ id: 'me', name: s.me.name, duty: s.me.duty ?? '', email: s.me.email ?? 'example@' + ALLOWED_DOMAIN, role: s.me.role }, ...s.staff];
+    return [{ id: 'me', name: s.me.name, duty: s.me.duty ?? '', email: s.me.email ?? 'example@' + ALLOWED_DOMAIN, role: s.me.role, roles: s.me.roles ?? [] },
+      ...s.staff.map((t) => ({ roles: [], ...t }))];
+  },
+  // 방 관리자 역할 주기 · 거두기 (지금은 'club' = 창체관리자)
+  async setRole(id, role, on) {
+    const s = load(), t = id === 'me' ? s.me : s.staff.find((x) => x.id === id);
+    t.roles = (t.roles ?? []).filter((r) => r !== role).concat(on ? [role] : []);
+    save(s);
   },
   async setAdmin(id, on) {
     const s = load(), role = on ? 'admin' : 'teacher';
@@ -104,6 +111,7 @@ const real = {
   allowedRemove: (email) => rpc('sr_allowed_remove', { p_email: email }),
   staffList: () => rpc('sr_staff_list'),
   setAdmin: (id, on) => rpc('sr_set_admin', { p_user: id, p_on: on }),
+  setRole: (id, role, on) => rpc('sr_set_role', { p_user: id, p_role: role, p_on: on }),
 };
 
 export const api = DEMO ? demo : real;
