@@ -24,6 +24,6 @@ export const ROOMS = [
   },
   { id: 'health', name: '보건실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'library', name: '도서실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
-  { id: 'afterschool', name: '자율동아리', sub: '방과후', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
+  { id: 'afterschool', name: '자율동아리', sub: '방과후', who: 'teacher', state: 'app', tag: '방과후관리자', desc: '프로그램 · 학생 명단 · 출석부' },
   { id: 'club', name: '창체동아리', who: 'all', state: 'app', tag: '동아리 신청', desc: '새 동아리 만들기와 신청' },
 ];

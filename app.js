@@ -10,6 +10,8 @@ import { mountClub } from './club.js';
 import { readTable } from './xlsx.js';
 import { mountFiles } from './files.js';
 import { sure, tell } from './ask.js';
+import { mountAfter } from './after.js';
+import { mountAttend } from './attend.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -121,6 +123,7 @@ function waitView(me) {
 const ROOM_ROLES = [
   ['club', '창체관리자', '창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.'],
   ['files', '자료관리자', '온라인 교무실에 묶음과 자료 링크를 넣고, 고치고, 지울 수 있고, 주간업무계획의 업무 · 담당자를 정합니다. (열람 기록은 관리자만 봅니다)'],
+  ['after', '방과후관리자', '자율동아리(방과후) 방에서 프로그램과 학생 명단을 넣고, 강사에게 줄 출석 링크를 만들고, 출석부를 인쇄할 수 있습니다.'],
   ['cert', '이수증관리자', '온라인 교무실의 "이수증 제출"에서 내야 할 이수증 목록을 정하고, 선생님들이 낸 이수증 파일을 보고 받고 지울 수 있습니다.'],
 ];
 let rosterOpen = false;   // 명단을 펴 둔 채로 넣고 빼도 접히지 않게 기억한다
@@ -273,6 +276,12 @@ function roomView(me, room) {
 }
 
 async function draw() {
+  // 방과후 출석 링크(#/att/토큰): 강사가 로그인 없이 여는 화면
+  const att = /^#\/att\/([A-Za-z0-9]{32,})$/.exec(location.hash);
+  if (att) {
+    app.replaceChildren(...frame({ kind: 'none' }, h('div', { class: 'dy', id: 'room' })).filter(Boolean));
+    return mountAttend(document.getElementById('room'), att[1]);
+  }
   let me;
   try { me = await api.whoami(); } catch (e) { me = { kind: 'none' }; console.warn(e); }
   let view, room;
@@ -284,7 +293,7 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles }[room?.id];
+  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter }[room?.id];
   if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
