@@ -15,13 +15,14 @@ const pad = (n) => String(n).padStart(2, '0');
 const md = (iso) => { const [, m, d] = iso.split('-').map(Number); return [m, d]; };
 const chunk = (list, n) => { const out = []; for (let i = 0; i < Math.max(list.length, 1); i += n) out.push(list.slice(i, i + n)); return out; };
 const linkOf = (token) => `${location.origin}${location.pathname}${DEMO ? '?demo' : ''}#/att/${token}`;
+const pageLink = () => `${location.origin}${location.pathname}${DEMO ? '?demo' : ''}#/att`;   // 강사용 페이지 (모든 강사가 같이 쓰는 주소)
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 
 // ───────── 인쇄 양식: 한 프로그램의 한 달 치 (출석부 장들 + 지도안 장들)
 function sheets(D, ym) {
   const p = D.program, [y, m] = ym.split('-').map(Number), list = D.sessions.filter((s) => s.day.startsWith(ym));
   if (!list.length) return '';
-  const cols = list.flatMap((s) => [...Array(p.hours).keys()].map((h) => ({ s, h })));
+  const cols = list.flatMap((s) => [...Array(s.hours ?? p.hours).keys()].map((h) => ({ s, h })));
   const first = md(list[0].day), last = md(list[list.length - 1].day);
   const period = `${y}년 ${first[0]}월 ${first[1]}일 ~ ${last[0]}월 ${last[1]}일`;
   const colParts = chunk(cols, COLS), rowParts = chunk(D.students, ROWS), pages = colParts.length * rowParts.length;
@@ -37,7 +38,7 @@ function sheets(D, ym) {
         <tr><th colspan="3">프로그램명</th><td colspan="${COLS - 6}">${esc(p.name)}</td><th colspan="3">확인자</th><td colspan="4" class="r">${esc(p.teacher)} &nbsp;(인)</td></tr>
         <tr><th colspan="3">장 &nbsp; &nbsp; 소</th><td colspan="${COLS + 1}">${esc(p.place)}</td></tr>
         <tr><th colspan="3">운 영 기 간</th><td colspan="${COLS + 1}">${period}</td></tr>
-        <tr><th colspan="3">수업시간</th><td colspan="${COLS}">${esc(p.time)} (${p.hours}시간)</td><th rowspan="2">비고</th></tr>
+        <tr><th colspan="3">수업시간</th><td colspan="${COLS}">${esc(p.time)} (${[...new Set(list.map((s) => s.hours ?? p.hours))].sort().join(' · ')}시간)</td><th rowspan="2">비고</th></tr>
         <tr class="days"><th colspan="3">수업일자 (월/일)</th>${fill(cs.map((c) => { const [mm, dd] = md(c.s.day); return `<td><i>${mm}</i><b>${dd}</b></td>`; }), COLS, `<td><i>${m}</i></td>`).join('')}</tr>
         <tr><th>순</th><th>학번</th><th>이름</th><td colspan="${COLS}"></td><td></td></tr>
         ${fill(rows, ROWS, null).map((st, i) => `<tr><td>${ri * ROWS + i + 1}</td><td>${esc(st?.code ?? '')}</td><td>${esc(st?.name ?? '')}</td>${fill(cs.map((c) => `<td class="mk">${st ? (((c.s.marks[st.id] ?? 0) >> c.h) & 1 ? '○' : '／') : ''}</td>`), COLS, '<td></td>').join('')}<td></td></tr>`).join('')}
@@ -90,8 +91,9 @@ export async function mountAfter(root, me) {
       <div><label for="as_teacher">강사 이름</label><input id="as_teacher" maxlength="40" value="${esc(f.teacher)}" placeholder="예: 홍길동"></div></div>
       <div class="row2"><div><label for="as_place">장소</label><input id="as_place" maxlength="40" value="${esc(f.place)}" placeholder="예: 운동장"></div>
       <div><label for="as_time">수업시간</label><input id="as_time" maxlength="40" value="${esc(f.time)}" placeholder="예: 16:30 ~ 18:00"></div></div>
-      <label for="as_hours">하루 수업 시간 수 (출석부에 1시간마다 한 칸)</label>
-      <select id="as_hours">${[1, 2, 3, 4].map((n) => `<option value="${n}" ${n === (f.hours ?? 2) ? 'selected' : ''}>${n}시간</option>`).join('')}</select>
+      <div class="row2"><div><label for="as_hours">보통 하루 수업 시간 수 (강사가 날마다 바꿀 수 있음)</label>
+      <select id="as_hours">${[1, 2, 3, 4].map((n) => `<option value="${n}" ${n === (f.hours ?? 2) ? 'selected' : ''}>${n}시간</option>`).join('')}</select></div>
+      <div><label for="as_code">확인 번호 4자리 (강사용 페이지에서 넣는 번호. 비우면 자동)</label><input id="as_code" inputmode="numeric" maxlength="4" value="${esc(f.code ?? '')}" placeholder="예: 강사 휴대폰 뒷자리"></div></div>
       <div class="dy-row"><button class="btn" data-as="saveProgram">${f.id ? '저장' : '넣기'}</button><button class="btn ghost" data-as="cancel">취소</button></div></div>`;
   const studentForm = (f) => `<div class="rs-form rs-inline"><h3>'${esc(prog(f.id).name)}' 학생 명단</h3>
       <label for="as_list">한 줄에 한 명씩 "학번 이름". 엑셀에서 학번 · 이름 두 칸을 복사해 붙여도 됩니다. 여기 적힌 대로 명단이 맞춰집니다 (빠진 학생은 출석 기록도 지워집니다)</label>
@@ -99,18 +101,22 @@ export async function mountAfter(root, me) {
       <div class="dy-row"><button class="btn" data-as="saveStudents">명단 저장</button><button class="btn ghost" data-as="cancel">취소</button></div></div>`;
 
   function listHtml() {
-    const card = (p) => `<div class="card as-card"><div class="as-head"><h3>${esc(p.name)}</h3><span class="pill ${p.students ? 'mint' : ''}">학생 ${p.students}명</span><span class="pill gray">수업 ${p.sessions}회</span></div>
+    const card = (p) => `<div class="card as-card"><div class="as-head"><h3>${esc(p.name)}</h3><span class="pill ${p.students ? 'mint' : ''}">학생 ${p.students}명</span><span class="pill gray">수업 ${p.sessions}회</span><span class="pill gray">확인 번호 ${esc(p.code ?? '-')}</span></div>
         <p class="muted">${esc([p.teacher && '강사 ' + p.teacher, p.place, p.time, `하루 ${p.hours}시간`].filter(Boolean).join(' · '))}</p>
         ${form?.kind === 'program' && form.id === p.id ? programForm(form) : form?.kind === 'students' && form.id === p.id ? studentForm(form) : `<div class="dy-row">
-          <button class="btn small" data-as="copy" data-id="${p.id}">출석 링크 복사</button>
+          <button class="btn small ghost" data-as="copy" data-id="${p.id}">개별 링크 복사</button>
           <a class="btn small ghost" href="${esc(linkOf(p.token))}" target="_blank" rel="noopener">출석부 열기</a>
           <button class="btn small ghost" data-as="students" data-id="${p.id}">학생 명단</button>
           <button class="btn small ghost" data-as="print" data-id="${p.id}">출석부 인쇄</button>
           <button class="btn small ghost" data-as="edit" data-id="${p.id}">고치기</button>
           <button class="btn small ghost" data-as="reset" data-id="${p.id}">링크 다시 만들기</button>
           <button class="btn small danger" data-as="del" data-id="${p.id}">지우기</button></div>`}</div>`;
-    return `<div class="note"><b>쓰는 순서</b> ① 프로그램 넣기 → ② 학생 명단 넣기 → ③ <b>출석 링크 복사</b>해서 강사에게 보내기 → ④ 달이 끝나면 <b>출석부 인쇄</b>.<br>
-        강사는 로그인 없이 링크로 들어옵니다. 링크를 아는 사람은 그 프로그램 학생의 학번 · 이름을 볼 수 있으니 강사에게만 보내 주세요.</div>
+    return `<div class="note"><b>쓰는 순서</b> ① 프로그램 넣기 → ② 학생 명단 넣기 → ③ <b>강사용 페이지 링크</b>를 강사 단체방에 올리고, 강사마다 자기 프로그램의 <b>확인 번호</b>를 알려 주기 → ④ 달이 끝나면 <b>출석부 인쇄</b>.<br>
+        강사용 페이지는 모든 강사가 같이 쓰는 주소라 단체방에 올려도 됩니다. 프로그램을 고르고 확인 번호 4자리를 넣어야 학생 명단이 보입니다 (다섯 번 틀리면 10분 잠김).<br>
+        <b>개별 링크</b>는 확인 번호 없이 바로 열리는 주소입니다. 그 강사 한 사람에게만 보낼 때 쓰세요.</div>
+      <div class="as-bar as-page"><b>강사용 페이지</b><span class="as-url">${esc(pageLink())}</span>
+        <button class="btn small" data-as="copyPage">강사용 페이지 링크 복사</button>
+        <a class="btn small ghost" href="${esc(pageLink())}" target="_blank" rel="noopener">열어 보기</a></div>
       <div class="as-bar"><b>${year}학년도</b>
         <label class="as-month">인쇄할 달 <input id="as_ym" type="month" value="${ym}"></label>
         <button class="btn small" data-as="printAll" ${B.programs.length ? '' : 'disabled'}>모든 프로그램 출석부 인쇄</button>
@@ -151,9 +157,9 @@ export async function mountAfter(root, me) {
     try {
       const rows = []; let all = 0;
       for (const p of B.programs) {
-        const d = await aft.detail(me, p.id), total = d.sessions.length * p.hours; if (!total) continue;
+        const d = await aft.detail(me, p.id), total = d.sessions.reduce((n, x) => n + (x.hours ?? p.hours), 0); if (!total) continue;
         for (const s of d.students) {
-          const got = d.sessions.reduce((n, x) => n + [...Array(p.hours).keys()].filter((h) => ((x.marks[s.id] ?? 0) >> h) & 1).length, 0);
+          const got = d.sessions.reduce((n, x) => n + [...Array(x.hours ?? p.hours).keys()].filter((h) => ((x.marks[s.id] ?? 0) >> h) & 1).length, 0);
           all++; if ((got * 100 >= pct * total) === over) rows.push({ code: s.code, name: s.name, program: p.name, got, total, rate: Math.floor(got * 100 / total) });
         }
       }
@@ -183,7 +189,8 @@ export async function mountAfter(root, me) {
     new: () => { form = { kind: 'program', name: '', teacher: '', place: '', time: '16:30 ~ 18:00', hours: 2, sort: B.programs.length }; draw(); $('as_name')?.focus(); },
     edit: (id) => { form = { kind: 'program', ...prog(id) }; draw(); },
     saveProgram: () => {
-      const p = { id: form.id, year, sort: form.sort ?? 0, name: $('as_name').value.trim(), teacher: $('as_teacher').value.trim(), place: $('as_place').value.trim(), time: $('as_time').value.trim(), hours: Number($('as_hours').value) };
+      const p = { id: form.id, year, sort: form.sort ?? 0, name: $('as_name').value.trim(), teacher: $('as_teacher').value.trim(), place: $('as_place').value.trim(), time: $('as_time').value.trim(), hours: Number($('as_hours').value), code: $('as_code').value.trim() };
+      if (p.code && !/^\d{4}$/.test(p.code)) return toast('확인 번호는 숫자 4자리로 적어 주세요');
       if (!p.name) return toast('프로그램 이름을 적어 주세요');
       act(() => aft.saveProgram(me, p), form.id ? '저장했어요' : '넣었어요. 이제 학생 명단을 넣어 주세요');
     },
@@ -197,10 +204,15 @@ export async function mountAfter(root, me) {
     },
     copy: async (id) => {
       const url = linkOf(prog(id).token);
-      try { await navigator.clipboard.writeText(url); toast(`'${prog(id).name}' 출석 링크를 복사했어요. 강사에게 붙여 넣어 보내 주세요`); }
+      try { await navigator.clipboard.writeText(url); toast(`'${prog(id).name}' 출석 링크를 복사했어요. 확인 번호 없이 열리니 그 강사에게만 보내 주세요`); }
       catch { form = null; draw(); window.prompt?.('아래 주소를 복사해 강사에게 보내 주세요', url); }
     },
-    reset: (id) => { if (sure(`'${prog(id).name}' 의 출석 링크를 새로 만들까요?\n지금 링크는 더 이상 열리지 않습니다. 강사에게 새 링크를 다시 보내야 합니다.`)) act(() => aft.resetToken(me, id), '링크를 새로 만들었어요. "출석 링크 복사"로 다시 보내 주세요'); },
+    copyPage: async () => {
+      const url = pageLink();
+      try { await navigator.clipboard.writeText(url); toast('강사용 페이지 링크를 복사했어요. 강사 단체방에 붙여 넣고, 확인 번호는 강사마다 따로 알려 주세요'); }
+      catch { window.prompt?.('아래 주소를 복사해 강사 단체방에 올려 주세요', url); }
+    },
+    reset: (id) => { if (sure(`'${prog(id).name}' 의 개별 링크를 새로 만들까요?\n지금 링크는 더 이상 열리지 않습니다. 강사에게 새 링크를 다시 보내야 합니다.`)) act(() => aft.resetToken(me, id), '링크를 새로 만들었어요. "개별 링크 복사"로 다시 보내 주세요'); },
     print: (id) => showPrint([id]),
     printAll: () => showPrint(B.programs.map((p) => p.id)),
     back: () => { view = 'list'; printing = null; draw(); },
@@ -214,8 +226,8 @@ export async function mountAfter(root, me) {
       try {
         const rows = [['프로그램', '강사', '학번', '이름', '출석한 시간', '수업한 시간', '수업한 날']];
         for (const p of B.programs) {
-          const d = await aft.detail(me, p.id), total = d.sessions.length * p.hours;
-          for (const s of d.students) rows.push([p.name, p.teacher, s.code, s.name, d.sessions.reduce((n, x) => n + [...Array(p.hours).keys()].filter((h) => ((x.marks[s.id] ?? 0) >> h) & 1).length, 0), total, d.sessions.length]);
+          const d = await aft.detail(me, p.id), total = d.sessions.reduce((n, x) => n + (x.hours ?? p.hours), 0);
+          for (const s of d.students) rows.push([p.name, p.teacher, s.code, s.name, d.sessions.reduce((n, x) => n + [...Array(x.hours ?? p.hours).keys()].filter((h) => ((x.marks[s.id] ?? 0) >> h) & 1).length, 0), total, d.sessions.length]);
         }
         saveBlob(await makeXlsx(rows, [16, 10, 8, 10, 12, 12, 10]), `${year}학년도 방과후 명단 및 출석 현황.xlsx`);
       } catch (e) { toast(e); }

@@ -1,7 +1,8 @@
 // 교원 이수증 제출의 자료를 읽고 쓰는 곳. 화면(certs.js)은 여기 함수만 부른다.
 //   연습 모드: 이 브라우저에만 저장 (작은 파일만 된다)
 //   실제 서버: db/0010_certs.sql 의 ct_… 함수 + Supabase Storage 의 비공개 보관함 'certs'
-//             파일은 올린 본인과 이수증관리자 · 총 관리자만 열 수 있다 (서버가 검사한다)
+//             + db/0016_certs_open.sql (선생님 누구나 넣기 · 낼 선생님 지정)
+//             파일은 올린 본인과 그 이수증을 넣은 선생님, 총 관리자 · 이수증관리자만 열 수 있다 (서버가 검사한다)
 import { DEMO, rpc, client } from './api.js';
 
 export const MAX_SIZE = 5 * 1024 * 1024, MAX_FILES = 5;
@@ -26,24 +27,30 @@ const seed = () => ({
 const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed();
 const save = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { fail('연습 모드에서는 작은 파일만 올릴 수 있어요'); } };
 const isManager = (me) => me.role === 'admin' || (me.roles ?? []).includes('cert');
-const manager = (me) => { if (!isManager(me)) fail('관리자나 이수증관리자만 할 수 있습니다'); };
 const bySort = (a, b) => a.sort - b.sort;
 const strip = ({ data, ...f }) => f;
 
 const demo = {
+  // 선생님이면 누구나 이수증을 넣는다. 넣은 사람(owner)과 관리자만 그 이수증을 고치고 낸 파일을 본다. targets 가 있으면 그 선생님에게만 보인다
   async boot(me) {
     if (me.kind !== 'teacher') fail('선생님만 볼 수 있습니다');
-    const s = load(), files = s.files.map(strip), B = { canManage: isManager(me), items: [...s.items].sort(bySort), mine: files.filter((f) => f.user === 'me') };
-    if (B.canManage) Object.assign(B, { files, staff: [{ id: 'me', name: me.name, duty: me.duty ?? '' }, { id: 't2', name: '김국어', duty: '국어' }, { id: 't3', name: '박사회', duty: '사회' }] });
-    return B;
+    const s = load(), all = isManager(me), owns = (i) => all || i.owner === 'me', mineToo = (i) => !i.targets?.length || i.targets.includes('me');
+    const items = s.items.filter((i) => owns(i) || mineToo(i)).sort(bySort).map((i) => ({ ...i, own: owns(i), forMe: mineToo(i), targets: owns(i) ? i.targets ?? null : null, by: i.owner === 'me' ? me.name : '' }));
+    const files = s.files.map(strip);
+    return { canManage: all, items, mine: files.filter((f) => f.user === 'me'), files: files.filter((f) => items.some((i) => i.own && i.id === f.item)),
+      staff: [{ id: 'me', name: me.name, duty: me.duty ?? '' }, { id: 't2', name: '김국어', duty: '국어' }, { id: 't3', name: '박사회', duty: '사회' }] };
   },
   async saveItem(me, p) {
-    manager(me); if (!p.title?.trim()) fail('이수증 이름을 적어 주세요');
-    const s = load(), row = { title: p.title.trim(), note: (p.note ?? '').trim(), due: p.due || null, sort: p.sort ?? 0 };
-    if (p.id) Object.assign(s.items.find((x) => x.id === p.id), row); else s.items.push({ id: uid(), ...row });
+    if (!p.title?.trim()) fail('이수증 이름을 적어 주세요');
+    const s = load(), row = { title: p.title.trim(), note: (p.note ?? '').trim(), due: p.due || null, sort: p.sort ?? 0, targets: p.targets?.length ? p.targets : null };
+    if (p.id) { const old = s.items.find((x) => x.id === p.id); if (!(isManager(me) || old.owner === 'me')) fail('이 이수증을 넣은 선생님만 고칠 수 있습니다'); Object.assign(old, row); }
+    else s.items.push({ id: uid(), owner: 'me', ...row });
     save(s);
   },
-  async deleteItem(me, id) { manager(me); const s = load(); s.items = s.items.filter((x) => x.id !== id); s.files = s.files.filter((f) => f.item !== id); save(s); },
+  async deleteItem(me, id) {
+    const s = load(), old = s.items.find((x) => x.id === id); if (!(isManager(me) || old?.owner === 'me')) fail('이 이수증을 넣은 선생님만 지울 수 있습니다');
+    s.items = s.items.filter((x) => x.id !== id); s.files = s.files.filter((f) => f.item !== id); save(s);
+  },
   async upload(me, item, file) {
     check(file);
     const s = load();
