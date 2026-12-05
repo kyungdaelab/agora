@@ -308,6 +308,13 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .sheet .sh-plan { width: 100%; margin-top: 10mm; }
 .sheet .sh-plan th { height: 14mm; font-size: 12pt; font-weight: 700; } .sheet .sh-plan th.name { height: 26mm; font-size: 20pt; }
 .sheet .sh-plan td { height: 25mm; font-size: 12pt; } .sheet .sh-plan td.l { text-align: left; padding: 0 5mm; white-space: pre-wrap; }
+.dy .as-rate select { width: auto; min-height: 44px; margin: 0; }
+.dy .as-rate input { width: 5.5em; }
+.sheet .sh-rate-title { margin-top: 12mm; line-height: 1.45; font-weight: 700; }
+.sheet .sh-rate-class { display: flex; gap: 2mm; align-items: baseline; margin: 8mm 0 2mm; font-size: 12pt; }
+.sheet .sh-rate-class b { font-size: 14pt; } .sheet .sh-rate-class span { font-size: 10pt; margin-left: auto; }
+.sheet .sh-rate { width: 100%; } .sheet .sh-rate th { height: 9mm; font-weight: 700; background: #eee; } .sheet .sh-rate td { height: 7mm; }
+.sheet .sh-rate-note { margin: 4mm 0 0; font-size: 9.5pt; }
 @page { size: A4 portrait; margin: 10mm; }
 @media print {
   body * { visibility: hidden !important; }

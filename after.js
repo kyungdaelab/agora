@@ -50,9 +50,32 @@ function sheets(D, ym) {
   return attend.join('') + plan.join('');
 }
 
+// ───────── 출석률 명단: 기준을 채운(또는 못 채운) 학생을 반별로 한 장씩 — 담임 선생님께 나눠 주는 용도
+const RATE_ROWS = 28;
+// 학번에서 학년 · 반을 읽는다 (1219 → 1학년 2반, 10219 → 1학년 2반). 읽을 수 없으면 '반 미상'
+function classOf(code) {
+  const m = /^(\d)(\d)\d\d$/.exec(code) ?? /^(\d)(\d\d)\d\d$/.exec(code);
+  return m ? { key: `${m[1]}-${String(Number(m[2])).padStart(2, '0')}`, label: `${m[1]}학년 ${Number(m[2])}반` } : { key: '9', label: '반 미상' };
+}
+function rateSheets(rows, year, pct, over) {
+  const groups = new Map();
+  for (const r of rows) { const c = classOf(r.code); if (!groups.has(c.key)) groups.set(c.key, { label: c.label, rows: [] }); groups.get(c.key).rows.push(r); }
+  const today = new Date(), stamp = `${today.getFullYear()}. ${today.getMonth() + 1}. ${today.getDate()}.`;
+  return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).flatMap(([, g]) => {
+    const parts = chunk(g.rows, RATE_ROWS);
+    return parts.map((part, pi) => `<section class="sheet">
+      <div class="sh-top"><span>${esc(MOTTO)}</span><b>${esc(SCHOOL)}</b></div>
+      <h1 class="sh-title sh-rate-title">${year}학년도 방과후학교(자율동아리)<br>출석률 ${pct}% ${over ? '이상' : '미만'} 학생 명단</h1>
+      <p class="sh-rate-class"><b>${esc(g.label)}</b> 담임 선생님께 <span>${g.rows.length}건${parts.length > 1 ? ` · ${pi + 1}/${parts.length}쪽` : ''} · ${stamp} 기준</span></p>
+      <table class="sh-rate"><tr><th style="width:7%">순</th><th style="width:12%">학번</th><th style="width:16%">이름</th><th>프로그램</th><th style="width:14%">출석 시간</th><th style="width:14%">수업 시간</th><th style="width:12%">출석률</th></tr>
+        ${part.map((r, i) => `<tr><td>${pi * RATE_ROWS + i + 1}</td><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.program)}</td><td>${r.got}</td><td>${r.total}</td><td><b>${r.rate}%</b></td></tr>`).join('')}</table>
+      <p class="sh-rate-note">※ 출석률 = 출석한 시간 ÷ 그 프로그램이 ${year}학년도에 수업한 시간 (소수점 아래는 버림). 한 학생이 여러 프로그램에 들어 있으면 프로그램마다 한 줄씩 나옵니다.</p></section>`);
+  }).join('');
+}
+
 export async function mountAfter(root, me) {
   const now = new Date();
-  let B, year = schoolYear(), form = null, view = 'list', ym = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`, printing = null, busy = false;
+  let B, year = schoolYear(), form = null, view = 'list', ym = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`, printing = null, busy = false, pct = 80, over = true;
   const $ = (id) => root.querySelector('#' + id);
   const toast = (m) => { const t = $('as-toast'); if (!t) return; t.textContent = String(m?.message ?? m); t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 3500); };
   const act = async (work, done) => { if (busy) return; busy = true; try { const msg = await work(); form = null; B = await aft.boot(me, year); draw(); toast(done ?? msg); } catch (e) { toast(e); } finally { busy = false; } };
@@ -92,11 +115,16 @@ export async function mountAfter(root, me) {
         <label class="as-month">인쇄할 달 <input id="as_ym" type="month" value="${ym}"></label>
         <button class="btn small" data-as="printAll" ${B.programs.length ? '' : 'disabled'}>모든 프로그램 출석부 인쇄</button>
         <button class="btn small ghost" data-as="excel" ${B.programs.length ? '' : 'disabled'}>명단 · 출석 현황 엑셀</button></div>
+      <div class="as-bar as-rate"><b>출석률 명단</b>
+        <label class="as-month">출석률 <input id="as_pct" type="number" min="0" max="100" step="1" value="${pct}"> %</label>
+        <select id="as_over" aria-label="기준"><option value="1" ${over ? 'selected' : ''}>이상 (채운 학생)</option><option value="0" ${over ? '' : 'selected'}>미만 (못 채운 학생)</option></select>
+        <button class="btn small" data-as="rate" ${B.programs.length ? '' : 'disabled'}>명단 보기 · PDF</button></div>
       ${B.programs.map(card).join('') || '<div class="card muted">아직 프로그램이 없어요. 아래 버튼으로 넣어 주세요.</div>'}
       ${form?.kind === 'program' && !form.id ? `<div class="card">${programForm(form)}</div>` : '<button class="rs-add big" data-as="new">+ 프로그램 넣기</button>'}`;
   }
-  const printHtml = () => `<div class="dy-row rs-admin as-noprint"><button class="btn small ghost" data-as="back">← 목록으로</button><button class="btn" data-as="doPrint">인쇄하기</button>
-      <span class="muted">${printing.count}장 · A4 세로. 인쇄 창에서 "머리글/바닥글"을 끄면 양식만 나옵니다. 서명 · 도장 칸은 비워 두었습니다.</span></div>
+  const printHtml = () => `<div class="dy-row rs-admin as-noprint"><button class="btn small ghost" data-as="back">← 목록으로</button><button class="btn" data-as="doPrint">${printing.rate ? 'PDF로 받기 · 인쇄' : '인쇄하기'}</button>
+      <span class="muted">${printing.rate ? `${printing.note} · ${printing.count}장(반마다 따로). 인쇄 창의 "대상(프린터)"에서 <b>PDF로 저장</b>을 고르면 PDF 파일로 받습니다.`
+        : `${printing.count}장 · A4 세로. 인쇄 창에서 "머리글/바닥글"을 끄면 양식만 나옵니다. 서명 · 도장 칸은 비워 두었습니다.`}</span></div>
     <div class="sheets">${printing.html}</div>`;
 
   function draw() {
@@ -111,6 +139,30 @@ export async function mountAfter(root, me) {
       if (!html) return toast(`${ym.replace('-', '년 ')}월에 저장된 출석이 없어요. 위의 "인쇄할 달"을 확인해 주세요`);
       printing = { html, count: (html.match(/<section class="sheet"/g) ?? []).length }; view = 'print'; draw(); scrollTo(0, 0);
       if (skipped.length) toast(`이 달에 출석이 없어 뺀 프로그램: ${skipped.join(', ')}`);
+    } catch (e) { toast(e); } finally { busy = false; }
+  }
+
+  // 한 해 출석률: 프로그램마다 (출석한 시간 ÷ 수업한 시간). 수업을 한 번도 안 한 프로그램은 뺀다
+  async function showRate() {
+    const v = Number($('as_pct').value); over = $('as_over').value === '1';
+    if (!Number.isInteger(v) || v < 0 || v > 100) return toast('출석률은 0 ~ 100 사이 숫자로 적어 주세요');
+    pct = v;
+    if (busy) return; busy = true;
+    try {
+      const rows = []; let all = 0;
+      for (const p of B.programs) {
+        const d = await aft.detail(me, p.id), total = d.sessions.length * p.hours; if (!total) continue;
+        for (const s of d.students) {
+          const got = d.sessions.reduce((n, x) => n + [...Array(p.hours).keys()].filter((h) => ((x.marks[s.id] ?? 0) >> h) & 1).length, 0);
+          all++; if ((got * 100 >= pct * total) === over) rows.push({ code: s.code, name: s.name, program: p.name, got, total, rate: Math.floor(got * 100 / total) });
+        }
+      }
+      if (!all) return toast('아직 저장된 출석이 없어요');
+      if (!rows.length) return toast(`출석률 ${pct}% ${over ? '이상' : '미만'}인 학생이 없어요 (전체 ${all}건)`);
+      rows.sort((a, b) => a.code.localeCompare(b.code) || a.program.localeCompare(b.program));
+      const html = rateSheets(rows, year, pct, over);
+      printing = { html, rate: true, count: (html.match(/<section class="sheet"/g) ?? []).length, note: `출석률 ${pct}% ${over ? '이상' : '미만'} ${rows.length}건 (전체 ${all}건)` };
+      view = 'print'; draw(); scrollTo(0, 0);
     } catch (e) { toast(e); } finally { busy = false; }
   }
 
@@ -152,7 +204,12 @@ export async function mountAfter(root, me) {
     print: (id) => showPrint([id]),
     printAll: () => showPrint(B.programs.map((p) => p.id)),
     back: () => { view = 'list'; printing = null; draw(); },
-    doPrint: () => window.print(),
+    doPrint: () => {
+      const old = document.title;   // PDF로 저장할 때 파일 이름이 된다
+      if (printing?.rate) { document.title = `${year}학년도 방과후 출석률 ${pct}% ${over ? '이상' : '미만'} 명단`; setTimeout(() => (document.title = old), 2000); }
+      window.print();
+    },
+    rate: () => showRate(),
     excel: async () => {
       try {
         const rows = [['프로그램', '강사', '학번', '이름', '출석한 시간', '수업한 시간', '수업한 날']];
@@ -165,6 +222,9 @@ export async function mountAfter(root, me) {
     },
   };
   root.onclick = (e) => { const el = e.target.closest('[data-as]'); if (el && !el.disabled) acts[el.dataset.as](el.dataset.id); };
-  root.onchange = (e) => { if (e.target.id === 'as_ym' && e.target.value) ym = e.target.value; };
+  root.onchange = (e) => { if (e.target.id === 'as_ym' && e.target.value) ym = e.target.value;
+    if (e.target.id === 'as_over') over = e.target.value === '1';
+    if (e.target.id === 'as_pct' && /^\d{1,3}$/.test(e.target.value) && Number(e.target.value) <= 100) pct = Number(e.target.value);
+  };
   draw();
 }
