@@ -34,7 +34,9 @@ const demo = {
     const s = load(), year = schoolYear(week); save(s);
     return { canManage: canManage(me), week, year, prev: s.duties.some((d) => d.year === year - 1),
       duties: s.duties.filter((d) => d.year === year).sort((a, b) => a.sort - b.sort),
-      posts: s.posts.filter((p) => p.week === week).map((p) => ({ ...p, mine: p.user === 'me' })) };
+      // 고정한 글은 그 학년도의 모든 주에, 업무 칸 맨 위에 보인다
+      posts: s.posts.filter((p) => p.week === week || (p.pinned && s.duties.some((d) => d.id === p.duty && d.year === year)))
+        .map((p) => ({ ...p, pinned: !!p.pinned, mine: p.user === 'me' })).sort((a, b) => b.pinned - a.pinned) };
   },
   async saveDuties(me, year, rows) {
     manager(me); const s = load(); let base = Math.max(-1, ...s.duties.filter((d) => d.year === year).map((d) => d.sort)) + 1;
@@ -49,7 +51,7 @@ const demo = {
   async deleteDuty(me, id) { manager(me); const s = load(); s.duties = s.duties.filter((d) => d.id !== id); s.posts = s.posts.filter((p) => p.duty !== id); save(s); },
   async copyDuties(me, from, to) { manager(me); const s = load(); s.duties.push(...s.duties.filter((d) => d.year === from).map((d) => ({ ...d, id: uid(), year: to }))); save(s); },
   async savePost(me, p) {
-    const s = load(), row = { day: p.day || null, body: p.body, linkTitle: p.linkUrl ? p.linkTitle : '', linkUrl: p.linkUrl, important: !!p.important, agenda: !!p.agenda };
+    const s = load(), row = { day: p.day || null, body: p.body, linkTitle: p.linkUrl ? p.linkTitle : '', linkUrl: p.linkUrl, important: !!p.important, agenda: !!p.agenda, pinned: !!p.pinned };
     if (p.id) { const old = s.posts.find((x) => x.id === p.id); if (old.user !== 'me' && !canManage(me)) fail('자기가 올린 것만 고칠 수 있습니다'); Object.assign(old, row); }
     else s.posts.push({ id: uid(), duty: p.duty, week: p.week, ...row, author: me.name, user: 'me', at: '방금' });
     save(s);

@@ -220,6 +220,8 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .dy .wk-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dy .wk-post { margin-top: 8px; padding: 10px 12px; background: #f6f4ef; border-radius: 10px; }
 .dy .wk-post.imp { background: #fbeeea; }
+.dy .wk-post.pin { box-shadow: inset 3px 0 0 var(--accent); }
+.dy .wk-pin { background: #e3efe9; color: var(--accent); }
 .dy .wk-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; margin: 2px 0; }
 .dy .wk-link { display: inline-flex; align-items: center; margin-top: 6px; text-decoration: none; }
 .dy .wk-meta { margin-top: 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

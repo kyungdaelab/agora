@@ -31,15 +31,16 @@ export async function mountWeekly(root, me, start, day) {
       <div><label for="wk_lu">링크 주소 (https:// 로 시작)</label><input id="wk_lu" maxlength="600" value="${esc(f.linkUrl)}" placeholder="https://"></div></div>
       <label for="wk_day">날짜 (고르면 달력의 그 날에 나타납니다. 비워도 됩니다)</label><input id="wk_day" type="date" value="${esc(f.day ?? '')}">
       <div class="chk gap"><label><input type="checkbox" id="wk_imp" ${f.important ? 'checked' : ''}> 중요</label>
-        <label><input type="checkbox" id="wk_agenda" ${f.agenda ? 'checked' : ''}> 교무회의에서 논의할 안건</label></div>
+        <label><input type="checkbox" id="wk_agenda" ${f.agenda ? 'checked' : ''}> 교무회의에서 논의할 안건</label>
+        <label><input type="checkbox" id="wk_pin" ${f.pinned ? 'checked' : ''}> 📌 매주 보이게 고정</label></div>
       <div class="dy-row"><button class="btn small" data-wk="savePost">${f.id ? '고친 내용 저장' : '올리기'}</button><button class="btn small ghost" data-wk="cancel">취소</button></div></div>`;
 
-  const postHtml = (p) => (form?.kind === 'post' && form.id === p.id ? postForm(form) : `<div class="wk-post ${p.important ? 'imp' : ''}">
-      ${p.important ? '<span class="pill st-수정">중요</span> ' : ''}${p.agenda ? '<span class="pill">회의 안건</span> ' : ''}${p.day ? `<span class="pill mint">📅 ${dayLabel(p.day)}</span> ` : ''}
+  const postHtml = (p) => (form?.kind === 'post' && form.id === p.id ? postForm(form) : `<div class="wk-post ${p.important ? 'imp' : ''} ${p.pinned ? 'pin' : ''}">
+      ${p.pinned ? '<span class="pill wk-pin">📌 매주 고정</span> ' : ''}${p.important ? '<span class="pill st-수정">중요</span> ' : ''}${p.agenda ? '<span class="pill">회의 안건</span> ' : ''}${p.day ? `<span class="pill mint">📅 ${dayLabel(p.day)}</span> ` : ''}
       ${p.body ? `<div class="wk-body">${text(p.body)}</div>` : ''}
       ${p.linkUrl ? `<a class="btn small wk-link" href="${esc(p.linkUrl)}" target="_blank" rel="noopener noreferrer">${esc(p.linkTitle || '링크 열기')} ↗</a>` : ''}
       <div class="wk-meta muted">${esc(p.author)} · ${esc(p.at)}
-        ${p.mine || B.canManage ? `<button class="link" data-wk="editPost" data-id="${p.id}">고치기</button><button class="link danger" data-wk="delPost" data-id="${p.id}">지우기</button>` : ''}</div></div>`);
+        ${p.mine || B.canManage ? `<button class="link" data-wk="pin" data-id="${p.id}">${p.pinned ? '고정 풀기' : '매주 고정'}</button><button class="link" data-wk="editPost" data-id="${p.id}">고치기</button><button class="link danger" data-wk="delPost" data-id="${p.id}">지우기</button>` : ''}</div></div>`);
 
   const dutyHtml = (d) => {
     const posts = B.posts.filter((p) => p.duty === d.id);
@@ -75,7 +76,7 @@ export async function mountWeekly(root, me, start, day) {
         <div class="wk-when"><b>${md(week)} ~ ${md(addDays(week, 4))}</b><span class="muted">${B.year}학년도${week === now ? ' · 이번 주' : ''}</span></div>
         <button class="btn small ghost" data-wk="go" data-id="7" aria-label="다음 주">다음 주 ▶</button>
         ${week === now ? '' : '<button class="btn small" data-wk="today">이번 주로</button>'}</div>
-      <div class="note">업무마다 <b>+ 올리기</b>로 글이나 링크를 올릴 수 있습니다. 링크는 이름을 붙인 버튼으로 보이고, 날짜를 고르면 달력에도 나타납니다. 올린 사람의 이름이 함께 남습니다.</div>
+      <div class="note">업무마다 <b>+ 올리기</b>로 글이나 링크를 올릴 수 있습니다. 링크는 이름을 붙인 버튼으로 보이고, 날짜를 고르면 달력에도 나타납니다. 매주 되풀이되는 안내나 자주 쓰는 링크는 <b>매주 고정</b>해 두면 모든 주에 보입니다. 올린 사람의 이름이 함께 남습니다.</div>
       ${B.canManage ? `<div class="dy-row rs-admin"><button class="btn small ${editing ? '' : 'ghost'}" data-wk="toggle">${editing ? '업무 · 담당자 고치기 끝내기' : '업무 · 담당자 고치기'}</button>
         ${editing ? '<button class="btn small ghost" data-wk="newDuty">업무 넣기</button><button class="btn small ghost" data-wk="bulk">여러 업무 한꺼번에 넣기</button>' : ''}</div>` : ''}
       ${dutyForm()}${body}
@@ -103,13 +104,15 @@ export async function mountWeekly(root, me, start, day) {
     newPost: (id) => { form = { kind: 'post', duty: id, body: '', linkTitle: '', linkUrl: '', day: day ?? '' }; draw(); $('wk_body')?.focus(); },
     editPost: (id) => { form = { kind: 'post', ...post(id) }; draw(); },
     savePost: () => {
-      const p = { id: form.id, duty: form.duty, week, body: $('wk_body').value.trim(), linkTitle: $('wk_lt').value.trim(), linkUrl: $('wk_lu').value.trim(), day: $('wk_day').value || null, important: $('wk_imp').checked, agenda: $('wk_agenda').checked };
+      const p = { id: form.id, duty: form.duty, week, body: $('wk_body').value.trim(), linkTitle: $('wk_lt').value.trim(), linkUrl: $('wk_lu').value.trim(), day: $('wk_day').value || null, important: $('wk_imp').checked, agenda: $('wk_agenda').checked, pinned: $('wk_pin').checked };
       if (!p.body && !p.linkUrl) return toast('글이나 링크 가운데 하나는 적어 주세요');
       if (p.linkUrl && !/^https:\/\/\S+$/.test(p.linkUrl)) return toast('링크 주소는 https:// 로 시작해야 합니다');
       if (p.linkUrl && !p.linkTitle) return toast('링크 버튼에 보일 이름을 적어 주세요');
       act(() => wk.savePost(me, p), form.id ? '고쳤어요' : '올렸어요');
     },
-    delPost: (id) => { const p = post(id); if (sure(`${p.mine ? '올린' : p.author + ' 님이 올린'} 이 내용을 지울까요?\n되돌릴 수 없습니다.`)) act(() => wk.deletePost(me, id), '지웠어요'); },
+    // 고정 · 풀기: 다른 내용은 그대로 두고 고정만 바꾼다
+    pin: (id) => { const p = post(id); act(() => wk.savePost(me, { ...p, week, pinned: !p.pinned }), p.pinned ? '고정을 풀었어요. 처음 올린 주에만 보입니다' : '매주 보이게 고정했어요'); },
+    delPost: (id) => { const p = post(id); if (sure(`${p.mine ? '올린' : p.author + ' 님이 올린'} 이 내용을 지울까요?${p.pinned ? '\n매주 고정한 내용이라 모든 주에서 사라집니다.' : ''}\n되돌릴 수 없습니다.`)) act(() => wk.deletePost(me, id), '지웠어요'); },
     newDuty: () => { form = { kind: 'duty', dept: '', title: '', person: '', sort: B.duties.length }; draw(); },
     bulk: () => { form = { kind: 'bulk' }; draw(); },
     editDuty: (id) => { form = { kind: 'duty', ...duty(id) }; draw(); window.scrollTo({ top: root.offsetTop, behavior: 'smooth' }); },
