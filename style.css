@@ -403,3 +403,28 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .fold .idgroup .item { padding: 10px 16px; } .fold .idgroup .item b { font-size: 15px; } .fold .idgroup .scroll { max-height: 320px; }
 .fold .idgroup-new { margin-top: 4px; border-top: 1px dashed var(--line); } .fold .idgroup-new .acts { align-items: center; }
 .fold .idgroup-new input { flex: 1 1 200px; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 15px; }
+/* 학생 알림판 (교과별 게시판) */
+.dy .nb-top { margin-top: 0; margin-bottom: 6px; }
+.dy .nb-boards, .dy .nb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; }
+.dy .nb-board, .dy .nb-chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 14px; min-height: 40px; font: inherit; font-size: 14.5px; cursor: pointer; }
+.dy .nb-board span, .dy .nb-chip span { color: var(--sub); font-size: 12.5px; margin-left: 2px; }
+.dy .nb-board { font-weight: 600; border-radius: 10px; }
+.dy .nb-board.on { background: var(--accent); border-color: var(--accent); color: #fff; } .dy .nb-board.on span { color: rgba(255, 255, 255, .85); }
+.dy .nb-chips { margin-top: 0; } .dy .nb-chip { min-height: 34px; padding: 5px 12px; font-size: 13.5px; }
+.dy .nb-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.dy .nb-post { border-left: 5px solid var(--line); } .dy .nb-post h3 { margin: 8px 0 6px; font-size: 17.5px; }
+.dy .nb-post.k-수행평가 { border-left-color: #c9892b; } .dy .nb-post.k-TSC { border-left-color: #5b6fc7; } .dy .nb-post.k-공지 { border-left-color: var(--accent); } .dy .nb-post.k-자료 { border-left-color: #8a8a8a; }
+.dy .nb-post.pin { background: color-mix(in srgb, var(--accent) 5%, #fff); } .dy .nb-post.done { opacity: .7; }
+.dy .nb-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dy .k-수행평가 .nb-kind { background: #f8ecd6; color: #7a4e0e; } .dy .k-TSC .nb-kind { background: #e6e9f8; color: #34428f; } .dy .k-공지 .nb-kind { background: var(--accent-soft); color: var(--accent); } .dy .k-자료 .nb-kind { background: #eee; color: #444; }
+.dy .nb-when { margin: 4px 0 8px; font-size: 14.5px; } .dy .nb-when b { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12.5px; background: #f8ecd6; color: #7a4e0e; }
+.dy .nb-when.now b { background: #f8e3df; color: var(--danger); } .dy .nb-when.done b { background: #eee; color: #666; }
+.dy .nb-body { white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere; }
+.dy .nb-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .dy .nb-file { display: inline-flex; align-items: center; gap: 6px; } .dy .nb-file .btn { text-align: left; }
+.dy .nb-meta { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.dy .nb-coming h2 { font-size: 16.5px; margin-bottom: 6px; }
+.dy .nb-line { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; min-height: 44px; }
+.dy .nb-line b { display: block; } .dy .nb-line .muted { display: block; }
+.dy .nb-d { flex: 0 0 auto; min-width: 64px; text-align: center; padding: 4px 8px; border-radius: 8px; font-weight: 700; font-size: 13.5px; background: #f8ecd6; color: #7a4e0e; }
+.dy .nb-d.now { background: #f8e3df; color: var(--danger); }
+.dy .nb-pick { display: inline-flex; align-items: center; margin: 0; cursor: pointer; } .dy .nb-picked { margin-top: 6px; }

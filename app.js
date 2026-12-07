@@ -13,6 +13,7 @@ import { sure, tell } from './ask.js';
 import { mountAfter } from './after.js';
 import { mountAttend, mountAttendEntry } from './attend.js';
 import { mountGrades } from './grades.js';
+import { mountNotice } from './notice.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -353,7 +354,7 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountGrades }[room?.id];
+  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountGrades, notice: mountNotice }[room?.id];
   if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });

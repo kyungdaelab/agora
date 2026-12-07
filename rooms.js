@@ -22,6 +22,7 @@ export const ROOMS = [
     url: 'https://kyungdaelab.github.io/',
     note: '수업 아틀리에는 수업 공간 사이트에 있습니다. 그쪽에서 "구글 로그인"을 한 번 누르면 여기서 쓰는 것과 같은 구글 계정으로 들어갑니다.',
   },
+  { id: 'notice', name: '학생 알림판', who: 'all', state: 'app', tag: '교과별 게시판', desc: '공지 · 수행평가 기간 · TSC · 선생님이 올린 자료' },
   { id: 'grades', name: '성적 확인', who: 'all', state: 'app', tag: '성적확인서 · 서명', desc: 'IB 성적과 교육과정 점수 확인, 학생 서명' },
   { id: 'health', name: '보건실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
   { id: 'library', name: '도서실', who: 'teacher', state: 'soon', desc: '자료를 받는 대로 꾸밉니다' },
