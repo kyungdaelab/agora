@@ -1,6 +1,6 @@
 // 성적 확인 — 선생님이 성적확인서(워드 파일)를 올리면, 학생이 자기 것만 보고 휴대전화로 서명한다
 //   선생님: 성적확인서 올리기 · 학생에게 보이기/숨기기 · 서명 현황 · 한 장씩 또는 모두 인쇄(PDF 저장) · 서명 지우기
-//   학생  : 내 성적확인서 보기 → 서명 칸에 손가락으로 서명 → 서명이 성적표의 "학생 서명" 자리에 들어감 → PDF 로 저장
+//   학생  : 내 성적확인서 보기 → 서명 칸에 손가락으로 서명 → 서명이 성적표의 "학생 서명" 자리에 들어감 (학생은 인쇄 · PDF 저장을 할 수 없다)
 //   성적표는 IB 점수와 한국 교육과정 점수를 한 표에 나란히 보여 준다 (칸 이름은 올린 파일을 그대로 따른다)
 import { gr } from './grades-api.js';
 import { unzip, readTable } from './xlsx.js';
@@ -158,11 +158,11 @@ export async function mountGrades(root, me) {
   };
   const act = async (work, done) => { if (busy) return; busy = true; try { await work(); await load(); draw(); if (done) toast(done); } catch (e) { toast(e); } finally { busy = false; } };
   const print = (name) => { const old = document.title; document.title = name; window.print(); setTimeout(() => (document.title = old), 1000); };
-  // 학생 화면: 연 성적표(openId)는 OPEN_SECONDS 초 뒤에 다시 잠근다. 서명을 쓰는 동안과 PDF 로 저장할 때는 시간을 다시 채운다
+  // 학생 화면: 연 성적표(openId)는 OPEN_SECONDS 초 뒤에 다시 잠근다. 서명을 쓰는 동안에는 시간을 다시 채운다. 학생은 인쇄 · PDF 저장을 할 수 없다 (올린 선생님과 총 관리자만)
   const OPEN_SECONDS = 60;
   let openId = null, left = 0, timer = null;
   const lock = (why) => { clearInterval(timer); timer = null; openId = null; if (root.isConnected) { draw(); if (why) toast(why); } };
-  // 열람 기록 (선생님이 본다): open 열어 봄 · key 캡처 단축키 · leave 열어 둔 채 다른 화면으로 · pdf PDF 저장
+  // 열람 기록 (선생님이 본다): open 열어 봄 · key 캡처 단축키 · leave 열어 둔 채 다른 화면으로 (pdf 는 예전 기록에만 남아 있다)
   const note = (kind) => { if (openId) gr.log(me, openId, kind).catch(() => {}); };
   const unlock = (id) => {
     openId = id; left = OPEN_SECONDS; clearInterval(timer); note('open');
@@ -176,7 +176,6 @@ export async function mountGrades(root, me) {
   // 열어 둔 동안의 지킴이. 웹사이트가 화면 캡처 자체를 막을 수는 없어서, 할 수 있는 것만 한다:
   //   · 컴퓨터 자판의 캡처 · 저장 · 인쇄 단축키가 눌리면 바로 잠그고 기록한다 (휴대전화의 캡처 버튼은 알 수 없다)
   //   · 다른 창 · 앱으로 넘어가면 잠그고 기록한다   · 성적표 위에서 마우스 오른쪽 단추 · 복사 · 끌기를 막는다
-  let printing = 0;
   const caught = (e) => {
     if (!openId || !root.isConnected) return;
     const k = (e.key ?? '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
@@ -185,7 +184,7 @@ export async function mountGrades(root, me) {
     navigator.clipboard?.writeText('').catch(() => {});   // PrintScreen 으로 복사된 화면을 비운다 (되는 브라우저에서만)
     note('key'); lock('화면 캡처 · 저장 단축키가 눌려 성적확인서를 잠갔어요. 누른 기록이 선생님께 남았습니다');
   };
-  const away = () => { if (openId && root.isConnected && Date.now() > printing && (document.hidden || !document.hasFocus())) { note('leave'); lock('다른 화면으로 넘어가서 성적확인서를 잠갔어요'); } };
+  const away = () => { if (openId && root.isConnected && (document.hidden || !document.hasFocus())) { note('leave'); lock('다른 화면으로 넘어가서 성적확인서를 잠갔어요'); } };
   const block = (e) => { if (openId && e.target.closest?.('.gr-guard')) e.preventDefault(); };
   const guard = () => {
     for (const t of ['keydown', 'keyup']) document.addEventListener(t, caught, true);
@@ -211,8 +210,7 @@ export async function mountGrades(root, me) {
       <p class="note gr-warn">⚠️ 캡처 · 촬영 금지. 지금 열어 본 기록이 남았고, 캡처 단축키를 누르거나 다른 화면으로 넘어가면 바로 잠기며 그 기록도 선생님께 남습니다.</p>
       <div class="gr-guard"><div class="sheets gr-sheets">${sheet(r.report, r)}</div>
         <div class="gr-mark" aria-hidden="true">${`<span>본인 확인용 · ${new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>`.repeat(40)}</div></div>
-      ${r.sign ? `<div class="card"><h3>서명을 마쳤어요</h3><p class="muted">서명한 성적확인서가 저장되었습니다. 아래 버튼을 누르고 인쇄 창에서 <b>PDF로 저장</b>을 고르면 내 휴대전화나 컴퓨터에 따로 받아 둘 수 있습니다.</p>
-          <div class="dy-row"><button class="btn" data-gr="pdf" data-id="${r.id}">PDF로 저장 · 인쇄</button></div></div>`
+      ${r.sign ? `<div class="card"><h3>서명을 마쳤어요</h3><p class="muted">서명한 성적확인서가 저장되었습니다. 인쇄와 보관은 <b>담당 선생님</b>이 합니다. 학생은 저장하거나 인쇄할 수 없습니다.</p></div>`
         : `<div class="card gr-pad"><h3>학생 서명</h3><p class="muted">성적과 평가 내용을 모두 읽었으면 아래 칸에 손가락으로 서명해 주세요. 저장한 뒤에는 고칠 수 없습니다.</p>
           <canvas id="gr_canvas" width="900" height="450" aria-label="서명하는 칸"></canvas>
           <div class="dy-row"><button class="btn ghost" data-gr="clear">다시 쓰기</button><button class="btn" data-gr="sign" data-id="${r.id}">서명 저장</button></div></div>`}`;
@@ -283,7 +281,7 @@ export async function mountGrades(root, me) {
         <tbody>${rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td>
           <td>${r.sign ? `<span class="pill mint">서명함</span> <span class="muted">${esc(r.signedAt)}</span>` : '<span class="pill">아직</span>'}</td><td class="muted">${esc((r.signedEmail ?? '').split('@')[0])}</td><td class="muted">${logText(r.log)}</td>
           <td class="gr-acts"><button class="link" data-gr="show" data-id="${r.id}">보기</button>${r.sign ? `<button class="link danger" data-gr="unsign" data-id="${r.id}">서명 지우기</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-        <p class="muted gr-logn">열람 기록: 학생이 연 횟수, 열어 둔 동안 <b>캡처 · 저장 단축키</b>를 누른 횟수(컴퓨터 자판만 알 수 있습니다), 열어 둔 채 다른 화면으로 넘어간 횟수, PDF 저장을 누른 횟수입니다. 휴대전화의 캡처 버튼은 웹사이트가 알 수 없어 기록되지 않습니다.</p></div>
+        <p class="muted gr-logn">열람 기록: 학생이 연 횟수, 열어 둔 동안 <b>캡처 · 저장 단축키</b>를 누른 횟수(컴퓨터 자판만 알 수 있습니다), 열어 둔 채 다른 화면으로 넘어간 횟수입니다. 인쇄와 PDF 저장은 이 성적확인서를 올린 선생님만 할 수 있고, 학생 화면에는 그 버튼이 없습니다. 휴대전화의 캡처 버튼은 웹사이트가 알 수 없어 기록되지 않습니다.</p></div>
       ${cur.events?.length ? `<details class="card gr-events"><summary>최근 열람 기록 ${cur.events.length}줄</summary><div class="gr-scroll"><table><tbody>${cur.events.map((e) => `<tr><td class="muted">${esc(e.at)}</td><td>${esc(e.code)} ${esc(e.name)}</td>
           <td>${e.kind === 'key' ? '<span class="pill st-수정">캡처 · 저장 단축키</span>' : esc(KIND[e.kind] ?? e.kind)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
       ${shown.length ? `<div class="dy-row gr-printbar"><button class="btn" data-gr="print">${shown.length}장 인쇄 · PDF로 저장</button><button class="btn ghost" data-gr="show" data-id="">접기</button></div>
@@ -307,7 +305,6 @@ export async function mountGrades(root, me) {
       const png = pad.png(); more();
       act(() => gr.sign(me, id, png), '서명을 저장했어요');
     },
-    pdf: (id) => { const r = B.mine.find((x) => x.id === id); more(); note('pdf'); printing = Date.now() + 4000; print(r.report.title); },
     open: (id) => act(async () => { cur = { report: { id } }; show = null; draft = null; }),
     back: () => { cur = null; show = null; draft = null; labels = false; draw(); },
     copyLink: async () => { try { await navigator.clipboard.writeText(shareUrl); toast('주소를 복사했어요'); } catch { $('gr_link').select(); toast('주소를 골라 두었어요. Ctrl+C 로 복사해 주세요'); } },

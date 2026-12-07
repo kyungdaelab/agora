@@ -381,6 +381,8 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .gr-mark { position: absolute; inset: -20% -30%; display: flex; flex-wrap: wrap; gap: 70px 40px; align-content: space-around; justify-content: space-around; transform: rotate(-24deg); pointer-events: none; opacity: .12; font-weight: 700; font-size: 15px; color: #000; white-space: nowrap; }
 @media print { .sheet.gr-sheet { width: 190mm; max-width: none; padding: 0; } }
 @page { size: A4 portrait; margin: 10mm; }
+/* 학생 화면의 성적표는 브라우저 메뉴로 인쇄해도 나오지 않는다 (인쇄 · PDF 저장은 올린 선생님만) */
+@media print { .gr-guard { display: none !important; } }
 @media print {
   body * { visibility: hidden !important; }
   .sheets, .sheets * { visibility: visible !important; }
