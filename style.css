@@ -372,6 +372,9 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .dy .gr-qr { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; } .dy .gr-qr canvas { width: 150px; height: auto; border: 1px solid var(--line); border-radius: 8px; } .dy .gr-qr > div { flex: 1; min-width: 220px; }
 .dy .gr-conv summary { cursor: pointer; font-weight: 600; } .dy .gr-conv summary .muted { font-weight: 400; margin-left: 6px; }
 .dy .gr-convgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 14px; margin: 10px 0; } .dy .gr-convgrid label { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; } .dy .gr-convgrid input { width: 5em; }
+.dy .gr-ctwrap { overflow-x: auto; margin: 6px 0; } .dy .gr-ctable { border-collapse: collapse; width: 100%; min-width: 760px; }
+.dy .gr-ctable th, .dy .gr-ctable td { padding: 4px 4px; text-align: left; vertical-align: middle; } .dy .gr-ctable thead th { font-size: 13px; color: var(--muted, #666); font-weight: 600; white-space: nowrap; }
+.dy .gr-ctable input { margin: 0; } .dy .gr-ctable .gr-amin { width: 4.2em; padding-left: 8px; padding-right: 4px; } .dy .gr-ctable .gr-goal { min-width: 150px; } .dy .gr-ctable th.gr-area { display: table-cell; white-space: nowrap; }
 .dy .gr-area { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
 .gr-guard { position: relative; overflow: hidden; }
 .gr-guard .gr-sheet { user-select: none; -webkit-user-select: none; }

@@ -84,13 +84,17 @@ export function toIb(conv, score, max) {
 }
 // 엑셀에서 읽은 점수 → 학생별 성적표 (IB 목표가 적힌 영역만 IB 점수로 환산한다)
 export const SCORE_COLS = ['한국 영역', 'IB 목표', 'IB 점수', '한국식 점수', '비고'];
-export function scoreRows(raw, conv, goals, grade) {
+// 영역 하나의 환산표를 처음 채울 값: 내 기본 환산표를 그 영역의 만점에 맞춰 늘이거나 줄인다 (0.5점 단위)
+export const IBS = [8, 7, 6, 5, 4, 3, 2, 1];
+export const scaleConv = (conv, max) => Object.fromEntries(IBS.map((n) => [n, max && conv.max ? Math.round(Number(conv.min[n]) * max / conv.max * 2) / 2 : Number(conv.min[n])]));
+// tables[i] = 그 영역의 환산표 { 8: 몇 점 이상, … 1: 몇 점 이상 } (그 영역의 만점 기준 그대로)
+export function scoreRows(raw, tables, goals, grade) {
   return raw.students.map((st) => {
     let ibSum = 0, ibMax = 0, sum = 0, maxSum = 0;
     const items = raw.areas.map((a, i) => {
       const s = st.scores[i], g = goals[i]; let ib = '-';
       maxSum += a.max; if (s != null) sum += s;
-      if (g) { ibMax += 8; if (s != null) { const v = toIb(conv, s, a.max); ibSum += v; ib = v + '점'; } }
+      if (g) { ibMax += 8; if (s != null) { const v = toIb({ max: a.max, min: tables[i] }, s, a.max); ibSum += v; ib = v + '점'; } }
       return [a.name, g || '-', ib, s == null ? '-' : s + '점', g ? 'IB 환산' : '한국식 점수'];
     });
     items.push(['합계', '총점', ibMax ? `${ibSum}점 / ${ibMax}점` : '-', `${sum}점 / ${maxSum}점`, '합계']);
@@ -147,10 +151,10 @@ export async function mountGrades(root, me) {
   const shareUrl = location.origin + location.pathname + '#/room/grades';   // 학생에게 알릴 주소 (QR 도 이 주소)   // cur: 연 성적확인서 { report, rows }, draft: 읽어 둔 워드 파일, show: 아래에 펼친 성적표
   const $ = (id) => root.querySelector('#' + id);
   const toast = (m) => { const t = $('gr-toast'); if (!t) return; t.textContent = String(m?.message ?? m); t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 4000); };
-  let convOpen = false, conv = { ...DEF_CONV, goals: {} };   // 내 IB 환산표 (선생님마다 따로 저장) + 지난번에 영역마다 적은 IB 목표
+  let convOpen = false, conv = { ...DEF_CONV, goals: {}, areas: {} };   // 내 IB 환산표 (선생님마다 따로 저장) + 지난번에 영역마다 적은 IB 목표
   const load = async () => {
     B = await gr.boot(me); if (cur) cur = await gr.open(me, cur.report.id).catch(() => null);
-    if (B.role === 'teacher') { const c = await gr.conv(me).catch(() => ({})); conv = { max: Number(c.max) || DEF_CONV.max, min: { ...DEF_CONV.min, ...c.min }, goals: c.goals ?? {} }; }
+    if (B.role === 'teacher') { const c = await gr.conv(me).catch(() => ({})); conv = { max: Number(c.max) || DEF_CONV.max, min: { ...DEF_CONV.min, ...c.min }, goals: c.goals ?? {}, areas: c.areas ?? {} }; }
   };
   const act = async (work, done) => { if (busy) return; busy = true; try { await work(); await load(); draw(); if (done) toast(done); } catch (e) { toast(e); } finally { busy = false; } };
   const print = (name) => { const old = document.title; document.title = name; window.print(); setTimeout(() => (document.title = old), 1000); };
@@ -217,10 +221,14 @@ export async function mountGrades(root, me) {
   // ── 선생님
   const draftHtml = () => `<div class="card rs-form"><h3>${draft.id ? '성적 다시 올리기' : '새 성적확인서'}</h3>
       <p class="muted">파일에서 학생 <b>${draft.rows.length}명</b>을 읽었습니다. 점수표 칸: ${draft.cols.map(esc).join(' · ')}</p>
-      ${draft.raw ? `<p class="note mint">한국식 점수만 든 엑셀입니다. <b>IB 목표를 적은 영역</b>은 내 환산표(만점 ${conv.max}점 기준)에 따라 IB 점수로 바꿔 넣습니다. IB 목표를 비워 둔 영역은 한국식 점수만 나옵니다.</p>
+      ${draft.raw ? `<p class="note mint">한국식 점수만 든 엑셀입니다. <b>IB 목표를 적은 영역</b>은 아래 표에 따라 IB 점수로 바꿔 넣습니다. <b>영역마다 만점이 달라도 되도록 환산 점수를 영역별로 고칠 수 있습니다.</b> 처음에는 내 IB 환산표를 그 영역의 만점에 맞춰 채워 두었고, 여기서 고친 값은 다음에 같은 영역을 올릴 때 다시 나옵니다. IB 목표를 비워 둔 영역은 한국식 점수만 나옵니다.</p>
         <div class="row2"><div><label for="gr_grade">학년 (학번 앞자리)</label><input id="gr_grade" type="number" min="1" max="6" value="${esc(draft.grade)}"></div><div></div></div>
-        <label>영역마다 IB 목표</label><div class="gr-labels">${draft.raw.areas.map((a, i) => `<div class="row2"><div class="gr-area">${esc(a.name)} <span class="muted">만점 ${a.max}</span></div>
-          <div><input class="gr-goal" maxlength="40" placeholder="비우면 한국식 점수만" aria-label="${esc(a.name)} 의 IB 목표" value="${esc(draft.goals[i])}"></div></div>`).join('')}</div>` : ''}
+        <label>영역마다 IB 목표와 환산 점수 <span class="muted">(한국식 점수가 몇 점 이상이면 IB 몇 점인지)</span></label>
+        <div class="gr-ctwrap"><table class="gr-ctable"><thead><tr><th>영역</th><th>IB 목표</th>${IBS.map((n) => `<th>IB ${n}</th>`).join('')}</tr></thead><tbody>${draft.raw.areas.map((a, i) => `<tr>
+          <th class="gr-area">${esc(a.name)} <span class="muted">만점 ${a.max}</span></th>
+          <td><input class="gr-goal" maxlength="40" placeholder="비우면 한국식 점수만" aria-label="${esc(a.name)} 의 IB 목표" value="${esc(draft.goals[i])}"></td>
+          ${IBS.map((n) => `<td><input class="gr-amin" data-a="${i}" data-ib="${n}" type="number" min="0" max="${a.max}" step="0.5" aria-label="${esc(a.name)} IB ${n}점: 몇 점 이상" value="${draft.tables[i][n]}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <p class="muted">칸의 숫자는 "이 점수 이상이면 그 IB 점수"라는 뜻입니다. 가장 낮은 칸(IB 1)보다 점수가 낮으면 IB 0점입니다.</p>` : ''}
       <label for="gr_title">성적확인서 이름 (학생에게 보이는 제목)</label><input id="gr_title" maxlength="100" value="${esc(draft.title)}">
       <label for="gr_sub">작은 제목</label><input id="gr_sub" maxlength="200" value="${esc(draft.subtitle)}">
       <div class="row2"><div><label for="gr_year">학년도</label><input id="gr_year" type="number" value="${draft.year}"></div>
@@ -230,7 +238,7 @@ export async function mountGrades(root, me) {
   const pick = (label, id = '') => `<label class="btn small ${id ? 'ghost' : ''} gr-file">${label}<input type="file" accept=".docx,.xlsx" data-gr-file="${id}" hidden></label>`;
   // 내 IB 환산표: 한국식 점수 몇 점 이상이면 IB 몇 점인지. 수행평가 엑셀을 올릴 때 쓴다
   const convHtml = () => `<details class="card gr-conv" ${convOpen ? 'open' : ''}><summary>내 IB 환산표 <span class="muted">만점 ${conv.max}점 기준 · ${[8, 6, 4, 2].map((n) => `${conv.min[n]}점↑ = IB ${n}`).join(' · ')} …</span></summary>
-      <p class="muted">수행평가 엑셀(한국식 점수)을 올릴 때, 한국식 점수를 이 표에 따라 IB 점수(0 ~ 8점)로 바꿉니다. 선생님마다 따로 저장됩니다. 만점이 다른 영역은 비율로 맞춰 계산합니다. 표를 바꿔도 이미 올린 성적확인서는 바뀌지 않으니, 바꾼 뒤에는 엑셀을 다시 올려 주세요.</p>
+      <p class="muted">수행평가 엑셀(한국식 점수)을 올릴 때, 한국식 점수를 이 표에 따라 IB 점수(0 ~ 8점)로 바꿉니다. 선생님마다 따로 저장됩니다. 이 표는 <b>기본값</b>입니다. 엑셀을 올리면 영역마다 그 영역의 만점에 맞춰 이 표가 채워지고, 그 자리에서 영역별로 고칠 수 있습니다. 표를 바꿔도 이미 올린 성적확인서는 바뀌지 않으니, 바꾼 뒤에는 엑셀을 다시 올려 주세요.</p>
       <div class="row2"><div><label for="gr_cmax">기준 만점</label><input id="gr_cmax" type="number" min="1" value="${conv.max}"></div><div></div></div>
       <div class="gr-convgrid">${[8, 7, 6, 5, 4, 3, 2, 1].map((n) => `<label>IB ${n}점<input class="gr-cmin" data-ib="${n}" type="number" min="0" step="0.5" value="${conv.min[n]}"><span class="muted">점 이상</span></label>`).join('')}</div>
       <p class="muted">가장 낮은 칸보다 점수가 낮으면 IB 0점입니다.</p>
@@ -326,17 +334,27 @@ export async function mountGrades(root, me) {
       if (raw) {   // 엑셀: 지금 적은 학년 · IB 목표와 내 환산표로 학생별 성적표를 만든다
         const grade = $('gr_grade').value.trim(), goals = [...root.querySelectorAll('.gr-goal')].map((x) => x.value.trim());
         if (!/^[1-6]$/.test(grade)) return toast('학년을 숫자로 적어 주세요 (학번의 앞자리가 됩니다)');
-        p.rows = scoreRows(raw, conv, goals, grade);
-        keep = { ...conv.goals, ...Object.fromEntries(raw.areas.map((a, i) => [a.name, goals[i]])) };   // 영역마다 적은 IB 목표를 다음에도 쓰게 기억한다
+        const tables = raw.areas.map((a, i) => Object.fromEntries(IBS.map((n) => [n, Number(root.querySelector(`.gr-amin[data-a="${i}"][data-ib="${n}"]`).value)])));
+        draft.goals = goals; draft.tables = tables;   // 잘못 적어 되돌아와도 적던 값이 남게
+        for (const [i, a] of raw.areas.entries()) if (goals[i]) for (const n of IBS) {
+          const v = tables[i][n];
+          if (!(v >= 0) || (a.max && v > a.max)) return toast(`${a.name}: IB ${n}점의 점수를 0 ~ ${a.max}점 사이로 적어 주세요`);
+          if (n < 8 && v > tables[i][n + 1]) return toast(`${a.name}: IB ${n}점의 점수가 IB ${n + 1}점보다 높아요. 왼쪽에서 오른쪽으로 갈수록 낮아지게 적어 주세요`);
+        }
+        p.rows = scoreRows(raw, tables, goals, grade);
+        // 영역마다 적은 IB 목표와 환산 점수를 다음에도 쓰게 기억한다 (최근 것 12개까지)
+        const last = (o, n) => Object.fromEntries(Object.entries(o).slice(-n));
+        const areas = { ...conv.areas }; for (const [i, a] of raw.areas.entries()) { delete areas[a.name]; if (goals[i]) areas[a.name] = { max: a.max, min: tables[i] }; }
+        keep = { goals: last({ ...conv.goals, ...Object.fromEntries(raw.areas.map((a, i) => [a.name, goals[i]])) }, 20), areas: last(areas, 12) };
       }
-      act(async () => { const id = await gr.save(me, p); if (keep) await gr.setConv(me, { max: conv.max, min: conv.min, goals: keep }).catch(() => {}); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
+      act(async () => { const id = await gr.save(me, p); if (keep) await gr.setConv(me, { max: conv.max, min: conv.min, ...keep }).catch(() => {}); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
     },
     saveConv: () => {
       const max = Number($('gr_cmax').value), min = Object.fromEntries([...root.querySelectorAll('.gr-cmin')].map((x) => [x.dataset.ib, Number(x.value)]));
       if (!(max > 0)) return toast('기준 만점을 적어 주세요');
       for (let n = 8; n >= 1; n--) { if (!(min[n] >= 0) || min[n] > max) return toast(`IB ${n}점의 점수를 0 ~ ${max} 사이로 적어 주세요`); if (n < 8 && min[n] > min[n + 1]) return toast(`IB ${n}점의 점수가 IB ${n + 1}점보다 높아요. 위에서 아래로 갈수록 낮아지게 적어 주세요`); }
       convOpen = true;
-      act(() => gr.setConv(me, { max, min, goals: conv.goals }), '환산표를 저장했어요');
+      act(() => gr.setConv(me, { max, min, goals: conv.goals, areas: conv.areas }), '환산표를 저장했어요');
     },
   };
 
@@ -351,6 +369,7 @@ export async function mountGrades(root, me) {
       else {   // 수행평가 엑셀: 학생별 성적표는 올리기 직전에 만든다 (학년 · IB 목표를 고칠 수 있게)
         const raw = parseScoreTable(await readTable(file), file.name);
         parsed = { raw, title: raw.title, subtitle: 'IB 성적 및 한국 교육과정 점수 안내', footer: '', cols: SCORE_COLS, rows: raw.students, grade: raw.grade, goals: raw.areas.map((a) => conv.goals[a.name] ?? a.goal),
+          tables: raw.areas.map((a) => { const old = conv.areas[a.name]; return old && Number(old.max) === a.max ? { ...scaleConv(conv, a.max), ...old.min } : scaleConv(conv, a.max); }),   // 지난번에 이 영역에 적은 환산 점수(만점이 같을 때) 또는 내 기본 환산표
           note: '※ IB 점수는 한국 교육과정 영역 점수를 담당 선생님의 환산표에 따라 환산한 결과입니다.' };
       }
       // 다시 올릴 때는 지금 제목 · 학년도를 그대로 두고 학생별 성적만 바꾼다
