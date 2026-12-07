@@ -52,6 +52,8 @@ const demo = {
       events: ev.slice(-300).reverse().map((e) => { const r = p.rows.find((x) => x.id === e.row); return { code: r.code, name: r.name, kind: e.kind, at: e.at }; }) };
   },
   async log(me, rowId, kind) { const s = load(); if (!mineOf(s, me).some(([, r]) => r.id === rowId)) return; (s.events ??= []).push({ row: rowId, kind, at: now().slice(5) + ':' + String(new Date().getSeconds()).padStart(2, '0') }); save(s); },
+  async conv(me) { teacher(me); return load().conv ?? {}; },
+  async setConv(me, c) { teacher(me); const s = load(); s.conv = c; save(s); },
   async setLabels(me, id, labels) { teacher(me); const s = load(), p = s.reports.find((x) => x.id === id); for (const r of p.rows) r.items.forEach((it, i) => { if (labels[i]) { it[0] = labels[i][0]; it[1] = labels[i][1]; } }); save(s); },
   async save(me, p) {
     teacher(me); const s = load(); if (!p.title?.trim()) fail('성적확인서 이름을 적어 주세요');
@@ -82,6 +84,8 @@ const real = {
   unsign: (_, rowId) => rpc('gr_unsign', { p_row: rowId }),
   log: (_, rowId, kind) => rpc('gr_log', { p_row: rowId, p_kind: kind }),
   setLabels: (_, id, labels) => rpc('gr_set_labels', { p_id: id, p_labels: labels }),
+  conv: () => rpc('gr_conv_get'),
+  setConv: (_, c) => rpc('gr_conv_set', { p: c }),
 };
 
 export const gr = DEMO ? demo : real;

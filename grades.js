@@ -3,7 +3,7 @@
 //   학생  : 내 성적확인서 보기 → 서명 칸에 손가락으로 서명 → 서명이 성적표의 "학생 서명" 자리에 들어감 → PDF 로 저장
 //   성적표는 IB 점수와 한국 교육과정 점수를 한 표에 나란히 보여 준다 (칸 이름은 올린 파일을 그대로 따른다)
 import { gr } from './grades-api.js';
-import { unzip } from './xlsx.js';
+import { unzip, readTable } from './xlsx.js';
 import { sure } from './ask.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,6 +55,49 @@ export async function parseDocx(bytes) {
   return out;
 }
 
+// ───────── 수행평가 엑셀 읽기 (나이스 "수행평가 파일일괄등록" 양식. 한국식 점수만 들어 있다)
+//   1줄: 과목 · 반 · 번호 · 성명 · 영역 이름…    2줄: 만점(20)…    3줄: 점수…    4줄부터 학생
+//   IB 점수는 파일에 없으므로, 올리는 선생님의 환산표(conv)로 한국식 점수에서 계산한다
+export function parseScoreTable(rows, fileName = '') {
+  const head = rows[0] ?? [], at = (name) => head.findIndex((c) => String(c).replace(/\s/g, '') === name);
+  const iCls = at('반'), iNum = at('번호'), iName = at('성명') >= 0 ? at('성명') : at('이름');
+  if (iCls < 0 || iNum < 0 || iName < 0) throw new Error('첫 줄에서 "반 · 번호 · 성명" 칸을 찾지 못했어요. 나이스 수행평가 파일일괄등록 양식이 맞는지 확인해 주세요');
+  const maxRow = rows.find((r, i) => i > 0 && r.some((c) => /만점/.test(c))) ?? [];
+  const areas = head.map((name, j) => ({ name, j, max: Number(String(maxRow[j] ?? '').replace(/[^\d.]/g, '')) || 0 })).filter((a) => a.j > Math.max(iCls, iNum, iName) && a.name);
+  if (!areas.length) throw new Error('성명 칸 오른쪽에서 평가 영역을 찾지 못했어요');
+  const students = rows.filter((r) => /^\d+$/.test(r[iCls] ?? '') && /^\d+$/.test(r[iNum] ?? '') && r[iName]).map((r) => ({ cls: r[iCls], num: r[iNum], name: r[iName],
+    scores: areas.map((a) => { const v = r[a.j] ?? ''; if (v === '') return null; if (!/^\d+(\.\d+)?$/.test(v)) throw new Error(`점수가 숫자가 아닌 칸이 있어요 (${r[iCls]}반 ${r[iNum]}번 ${a.name}: ${v})`); return Number(v); }) }));
+  if (!students.length) throw new Error('학생 줄을 찾지 못했어요');
+  if (students.every((s) => s.scores.every((v) => v == null))) throw new Error('점수가 아직 비어 있어요. 엑셀에 점수를 적은 뒤 올려 주세요');
+  // 영역 이름으로 IB 목표를 짐작해 둔다 (올리기 전에 선생님이 고칠 수 있다)
+  let exp = 0;
+  const guess = (n) => (/체험/.test(n) ? 'A 조사하기' : /감상/.test(n) ? 'D 평가하기' : /표현/.test(n) ? ['B 개발하기', 'C 창작 및 공연하기'][exp++] ?? '' : '');
+  const base = fileName.replace(/\.[^.]+$/, '').replace(/^.*파일일괄등록\s*-\s*/, '').replace(/_.*$/, '').replace(/\s*주간\s*/, ' ').trim();
+  return { areas: areas.map((a) => ({ name: a.name, max: a.max, goal: guess(a.name) })), students, grade: (fileName.match(/(\d)\s*학년(?!도)/) ?? [])[1] ?? '', title: `${base || '수행평가'} 수행평가 성적 확인서` };
+}
+// 환산표: 만점 max 점 기준으로 "한국식 몇 점 이상이면 IB 몇 점". 만점이 다른 영역은 비율로 맞춰 본다
+export const DEF_CONV = { max: 20, min: { 8: 20, 7: 18, 6: 16, 5: 14, 4: 12, 3: 10, 2: 8, 1: 5 } };
+export function toIb(conv, score, max) {
+  const s = max ? score * conv.max / max : score;
+  for (let ib = 8; ib >= 1; ib--) if (conv.min[ib] !== '' && conv.min[ib] != null && s >= Number(conv.min[ib])) return ib;
+  return 0;
+}
+// 엑셀에서 읽은 점수 → 학생별 성적표 (IB 목표가 적힌 영역만 IB 점수로 환산한다)
+export const SCORE_COLS = ['한국 영역', 'IB 목표', 'IB 점수', '한국식 점수', '비고'];
+export function scoreRows(raw, conv, goals, grade) {
+  return raw.students.map((st) => {
+    let ibSum = 0, ibMax = 0, sum = 0, maxSum = 0;
+    const items = raw.areas.map((a, i) => {
+      const s = st.scores[i], g = goals[i]; let ib = '-';
+      maxSum += a.max; if (s != null) sum += s;
+      if (g) { ibMax += 8; if (s != null) { const v = toIb(conv, s, a.max); ibSum += v; ib = v + '점'; } }
+      return [a.name, g || '-', ib, s == null ? '-' : s + '점', g ? 'IB 환산' : '한국식 점수'];
+    });
+    items.push(['합계', '총점', ibMax ? `${ibSum}점 / ${ibMax}점` : '-', `${sum}점 / ${maxSum}점`, '합계']);
+    return { code: `${grade}${st.cls}${String(st.num).padStart(2, '0')}`, name: st.name, team: '', items, boxes: [] };
+  });
+}
+
 // ───────── 성적표 한 장 (화면 · 인쇄 · PDF 모두 같은 모양)
 //   학생에게 주는 자료에는 학번 · 이름이 없다(서버가 뺀다). 그때는 학번 · 성명 줄을 그리지 않는다. 선생님 화면에만 나온다
 function sheet(rep, r) {
@@ -104,7 +147,11 @@ export async function mountGrades(root, me) {
   const shareUrl = location.origin + location.pathname + '#/room/grades';   // 학생에게 알릴 주소 (QR 도 이 주소)   // cur: 연 성적확인서 { report, rows }, draft: 읽어 둔 워드 파일, show: 아래에 펼친 성적표
   const $ = (id) => root.querySelector('#' + id);
   const toast = (m) => { const t = $('gr-toast'); if (!t) return; t.textContent = String(m?.message ?? m); t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 4000); };
-  const load = async () => { B = await gr.boot(me); if (cur) cur = await gr.open(me, cur.report.id).catch(() => null); };
+  let convOpen = false, conv = { ...DEF_CONV, goals: {} };   // 내 IB 환산표 (선생님마다 따로 저장) + 지난번에 영역마다 적은 IB 목표
+  const load = async () => {
+    B = await gr.boot(me); if (cur) cur = await gr.open(me, cur.report.id).catch(() => null);
+    if (B.role === 'teacher') { const c = await gr.conv(me).catch(() => ({})); conv = { max: Number(c.max) || DEF_CONV.max, min: { ...DEF_CONV.min, ...c.min }, goals: c.goals ?? {} }; }
+  };
   const act = async (work, done) => { if (busy) return; busy = true; try { await work(); await load(); draw(); if (done) toast(done); } catch (e) { toast(e); } finally { busy = false; } };
   const print = (name) => { const old = document.title; document.title = name; window.print(); setTimeout(() => (document.title = old), 1000); };
   // 학생 화면: 연 성적표(openId)는 OPEN_SECONDS 초 뒤에 다시 잠근다. 서명을 쓰는 동안과 PDF 로 저장할 때는 시간을 다시 채운다
@@ -170,18 +217,30 @@ export async function mountGrades(root, me) {
   // ── 선생님
   const draftHtml = () => `<div class="card rs-form"><h3>${draft.id ? '성적 다시 올리기' : '새 성적확인서'}</h3>
       <p class="muted">파일에서 학생 <b>${draft.rows.length}명</b>을 읽었습니다. 점수표 칸: ${draft.cols.map(esc).join(' · ')}</p>
+      ${draft.raw ? `<p class="note mint">한국식 점수만 든 엑셀입니다. <b>IB 목표를 적은 영역</b>은 내 환산표(만점 ${conv.max}점 기준)에 따라 IB 점수로 바꿔 넣습니다. IB 목표를 비워 둔 영역은 한국식 점수만 나옵니다.</p>
+        <div class="row2"><div><label for="gr_grade">학년 (학번 앞자리)</label><input id="gr_grade" type="number" min="1" max="6" value="${esc(draft.grade)}"></div><div></div></div>
+        <label>영역마다 IB 목표</label><div class="gr-labels">${draft.raw.areas.map((a, i) => `<div class="row2"><div class="gr-area">${esc(a.name)} <span class="muted">만점 ${a.max}</span></div>
+          <div><input class="gr-goal" maxlength="40" placeholder="비우면 한국식 점수만" aria-label="${esc(a.name)} 의 IB 목표" value="${esc(draft.goals[i])}"></div></div>`).join('')}</div>` : ''}
       <label for="gr_title">성적확인서 이름 (학생에게 보이는 제목)</label><input id="gr_title" maxlength="100" value="${esc(draft.title)}">
       <label for="gr_sub">작은 제목</label><input id="gr_sub" maxlength="200" value="${esc(draft.subtitle)}">
       <div class="row2"><div><label for="gr_year">학년도</label><input id="gr_year" type="number" value="${draft.year}"></div>
       <div><label for="gr_foot">맨 아래 글</label><input id="gr_foot" maxlength="200" value="${esc(draft.footer)}"></div></div>
       ${draft.id ? '<p class="note">성적이나 글이 바뀐 학생은 서명이 지워져 다시 서명해야 합니다. 바뀌지 않은 학생의 서명은 그대로 남습니다. 파일에 없는 학번은 지워집니다.</p>' : ''}
       <div class="dy-row"><button class="btn" data-gr="saveDraft">${draft.id ? '바꿔 올리기' : '올리기'}</button><button class="btn ghost" data-gr="cancel">취소</button></div></div>`;
-  const pick = (label, id = '') => `<label class="btn small ${id ? 'ghost' : ''} gr-file">${label}<input type="file" accept=".docx" data-gr-file="${id}" hidden></label>`;
+  const pick = (label, id = '') => `<label class="btn small ${id ? 'ghost' : ''} gr-file">${label}<input type="file" accept=".docx,.xlsx" data-gr-file="${id}" hidden></label>`;
+  // 내 IB 환산표: 한국식 점수 몇 점 이상이면 IB 몇 점인지. 수행평가 엑셀을 올릴 때 쓴다
+  const convHtml = () => `<details class="card gr-conv" ${convOpen ? 'open' : ''}><summary>내 IB 환산표 <span class="muted">만점 ${conv.max}점 기준 · ${[8, 6, 4, 2].map((n) => `${conv.min[n]}점↑ = IB ${n}`).join(' · ')} …</span></summary>
+      <p class="muted">수행평가 엑셀(한국식 점수)을 올릴 때, 한국식 점수를 이 표에 따라 IB 점수(0 ~ 8점)로 바꿉니다. 선생님마다 따로 저장됩니다. 만점이 다른 영역은 비율로 맞춰 계산합니다. 표를 바꿔도 이미 올린 성적확인서는 바뀌지 않으니, 바꾼 뒤에는 엑셀을 다시 올려 주세요.</p>
+      <div class="row2"><div><label for="gr_cmax">기준 만점</label><input id="gr_cmax" type="number" min="1" value="${conv.max}"></div><div></div></div>
+      <div class="gr-convgrid">${[8, 7, 6, 5, 4, 3, 2, 1].map((n) => `<label>IB ${n}점<input class="gr-cmin" data-ib="${n}" type="number" min="0" step="0.5" value="${conv.min[n]}"><span class="muted">점 이상</span></label>`).join('')}</div>
+      <p class="muted">가장 낮은 칸보다 점수가 낮으면 IB 0점입니다.</p>
+      <div class="dy-row"><button class="btn small" data-gr="saveConv">환산표 저장</button></div></details>`;
 
   function listHtml() {
-    return `<div class="note">성적확인서 워드 파일(.docx)을 올리면 학생마다 한 장씩 나뉘어 들어갑니다. 학생은 로그인해서 <b>자기 것만</b> 보고 휴대전화로 서명합니다. 올린 선생님과 총 관리자만 열 수 있습니다.</div>
-      <div class="dy-row rs-admin">${pick('+ 성적확인서 올리기 (.docx)')}</div>
+    return `<div class="note">성적확인서 워드 파일(.docx)이나 나이스 수행평가 엑셀(.xlsx)을 올리면 학생마다 한 장씩 만들어집니다. 학생은 로그인해서 <b>자기 것만</b> 보고 휴대전화로 서명합니다. 올린 선생님과 총 관리자만 열 수 있습니다.</div>
+      <div class="dy-row rs-admin">${pick('+ 성적 올리기 (워드 .docx · 엑셀 .xlsx)')}</div>
       ${draft && !draft.id ? draftHtml() : ''}
+      ${convHtml()}
       <div class="card gr-share"><h3>학생에게 알릴 주소 · QR</h3><p class="muted">학생이 이 주소나 QR로 들어와 로그인하면 바로 성적 확인 화면이 열립니다. 주소만으로는 아무 성적도 보이지 않고, 로그인한 학생 본인 것만 보입니다.</p>
         <div class="gr-qr"><canvas id="gr_qr" width="10" height="10" aria-label="성적 확인 QR"></canvas>
           <div><input id="gr_link" readonly value="${esc(shareUrl)}" aria-label="성적 확인 주소">
@@ -260,9 +319,24 @@ export async function mountGrades(root, me) {
     unsign: (id) => { const r = cur.rows.find((x) => x.id === id); if (sure(`${r.name} 학생의 서명을 지울까요?\n학생이 다시 서명할 수 있게 됩니다.`)) act(() => gr.unsign(me, id), '서명을 지웠어요'); },
     remove: () => { if (sure(`'${cur.report.title}' 을(를) 지울까요?\n학생 ${cur.rows.length}명의 성적과 서명이 모두 지워지고 되돌릴 수 없습니다.`)) { const id = cur.report.id; act(async () => { await gr.remove(me, id); cur = null; show = null; }, '지웠어요'); } },
     saveDraft: () => {
-      const p = { ...draft, title: $('gr_title').value.trim(), subtitle: $('gr_sub').value.trim(), footer: $('gr_foot').value.trim(), year: Number($('gr_year').value) || B.year };
+      const { raw, goals: _g, grade: _y, ...rest } = draft;
+      const p = { ...rest, title: $('gr_title').value.trim(), subtitle: $('gr_sub').value.trim(), footer: $('gr_foot').value.trim(), year: Number($('gr_year').value) || B.year };
       if (!p.title) return toast('성적확인서 이름을 적어 주세요');
-      act(async () => { const id = await gr.save(me, p); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
+      let keep = null;
+      if (raw) {   // 엑셀: 지금 적은 학년 · IB 목표와 내 환산표로 학생별 성적표를 만든다
+        const grade = $('gr_grade').value.trim(), goals = [...root.querySelectorAll('.gr-goal')].map((x) => x.value.trim());
+        if (!/^[1-6]$/.test(grade)) return toast('학년을 숫자로 적어 주세요 (학번의 앞자리가 됩니다)');
+        p.rows = scoreRows(raw, conv, goals, grade);
+        keep = { ...conv.goals, ...Object.fromEntries(raw.areas.map((a, i) => [a.name, goals[i]])) };   // 영역마다 적은 IB 목표를 다음에도 쓰게 기억한다
+      }
+      act(async () => { const id = await gr.save(me, p); if (keep) await gr.setConv(me, { max: conv.max, min: conv.min, goals: keep }).catch(() => {}); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
+    },
+    saveConv: () => {
+      const max = Number($('gr_cmax').value), min = Object.fromEntries([...root.querySelectorAll('.gr-cmin')].map((x) => [x.dataset.ib, Number(x.value)]));
+      if (!(max > 0)) return toast('기준 만점을 적어 주세요');
+      for (let n = 8; n >= 1; n--) { if (!(min[n] >= 0) || min[n] > max) return toast(`IB ${n}점의 점수를 0 ~ ${max} 사이로 적어 주세요`); if (n < 8 && min[n] > min[n + 1]) return toast(`IB ${n}점의 점수가 IB ${n + 1}점보다 높아요. 위에서 아래로 갈수록 낮아지게 적어 주세요`); }
+      convOpen = true;
+      act(() => gr.setConv(me, { max, min, goals: conv.goals }), '환산표를 저장했어요');
     },
   };
 
@@ -271,7 +345,14 @@ export async function mountGrades(root, me) {
   root.onchange = async (e) => {
     const input = e.target.closest('[data-gr-file]'); if (!input?.files?.[0]) return;
     try {
-      const parsed = await parseDocx(new Uint8Array(await input.files[0].arrayBuffer()));
+      const file = input.files[0];
+      let parsed;
+      if (/\.docx$/i.test(file.name)) parsed = await parseDocx(new Uint8Array(await file.arrayBuffer()));
+      else {   // 수행평가 엑셀: 학생별 성적표는 올리기 직전에 만든다 (학년 · IB 목표를 고칠 수 있게)
+        const raw = parseScoreTable(await readTable(file), file.name);
+        parsed = { raw, title: raw.title, subtitle: 'IB 성적 및 한국 교육과정 점수 안내', footer: '', cols: SCORE_COLS, rows: raw.students, grade: raw.grade, goals: raw.areas.map((a) => conv.goals[a.name] ?? a.goal),
+          note: '※ IB 점수는 한국 교육과정 영역 점수를 담당 선생님의 환산표에 따라 환산한 결과입니다.' };
+      }
       // 다시 올릴 때는 지금 제목 · 학년도를 그대로 두고 학생별 성적만 바꾼다
       draft = input.dataset.grFile ? { ...parsed, id: cur.report.id, title: cur.report.title, subtitle: cur.report.subtitle, footer: cur.report.footer, year: cur.report.year } : { ...parsed, year: B.year };
       draw(); root.querySelector('.rs-form')?.scrollIntoView({ behavior: 'smooth' });
