@@ -187,46 +187,75 @@ function pickIds(rows) {
   }
   return [...out.values()];
 }
-// 적는 칸: 한 줄에 "아이디(메일)" 또는 "아이디(메일), 학번, 이름". @ 가 없으면 교육청 계정으로 본다
-const typedIds = (text) => pickIds([['메일', '학번', '이름'], ...text.split(/\r?\n/).map((line) => {
+// 적는 칸: 한 줄에 "아이디(메일)" 또는 "아이디(메일), 학번, 이름". @ 가 없으면 그 분류의 메일 주소 뒷부분을 붙인다 (없으면 교육청 계정)
+const typedIds = (text, domain) => pickIds([['메일', '학번', '이름'], ...text.split(/\r?\n/).map((line) => {
   const [id = '', code = '', name = ''] = line.split(/[,\t]/).map((x) => x.trim());
-  return [id && !id.includes('@') ? id + '@' + ALLOWED_DOMAIN : id, code, name];
+  return [id && !id.includes('@') ? id + '@' + (domain || ALLOWED_DOMAIN) : id, code, name];
 })]);
-const idText = (s) => (s.email.endsWith('@' + ALLOWED_DOMAIN) ? s.email.split('@')[0] : s.email) + (s.code ? ` · ${s.code} ${s.name}` : '');
-function studentPanel(list) {
-  const err = h('p', { class: 'err', role: 'alert' }), joined = list.filter((s) => s.joined).length;
-  const box = h('textarea', { id: 'ids', rows: 3, placeholder: `한 줄에 한 명: 아이디(메일), 학번, 이름\nabc.kim12@${ALLOWED_DOMAIN}\nhh2201@gmail.com, 2201, 홍길동` });
-  const add = (btn, ids, from) => {
-    err.textContent = '';
-    if (!ids.length) { err.textContent = `${from}에서 학생 아이디(메일 주소)를 찾지 못했어요.`; return; }
-    const named = ids.filter((s) => s.code).length;
-    if (!sure(`학생 아이디 ${ids.length}개를 찾았어요${named ? ` (학번 · 이름까지 있는 학생 ${named}명)` : ''}. 학생 명단에 넣을까요?\n\n${ids.slice(0, 5).map(idText).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`, () => add(btn, ids, from))) return;
-    run(btn, async () => {
-      const r = await api.studentIdsAdd(ids);
-      tell(`${r.added}개를 새로 넣었어요.` + (ids.length - r.added - r.skipped ? ` ${ids.length - r.added - r.skipped}개는 이미 명단에 있었어요.` : '') + (r.skipped ? ` ${r.skipped}개는 선생님 계정이라 넣지 않았어요.` : ''));
-    }, err);
+const idText = (s, domain = ALLOWED_DOMAIN) => (domain && s.email.endsWith('@' + domain) ? s.email.split('@')[0] : s.email) + (s.code ? ` · ${s.code} ${s.name}` : '');
+// 학생 명단. groups = 분류 목록 [{ name, domain }] (예: AIEP 아이디, 회현 아이디). 분류마다 접고 펼 수 있고, 관리자가 분류를 더 만들 수 있다
+//   groups 가 null 이면(서버에 0022 를 아직 실행하지 않음) 분류 없이 예전처럼 한 덩어리로 보여 준다
+const idsOpenGroups = new Set();
+function studentPanel(list, groups) {
+  const joined = list.filter((s) => s.joined).length;
+  // 분류 하나의 안쪽: 올리기 · 적어 넣기 · 목록.  g.name 이 null = 분류 기능 없음, '' = 분류 없는 아이디
+  const inside = (g, items) => {
+    const err = h('p', { class: 'err', role: 'alert' }), dom = g.domain || '', label = g.name || '학생 명단';
+    const box = h('textarea', { rows: 3, 'aria-label': `${label}에 넣을 아이디`, placeholder: `한 줄에 한 명: 아이디(메일), 학번, 이름\n${dom ? 'abc.kim12' : 'abc.kim12@' + ALLOWED_DOMAIN}\n${dom ? 'hh2201' : 'hh2201@gmail.com'}, 2201, 홍길동` });
+    const add = (btn, ids, from) => {
+      err.textContent = '';
+      if (!ids.length) { err.textContent = `${from}에서 학생 아이디(메일 주소)를 찾지 못했어요.`; return; }
+      const named = ids.filter((s) => s.code).length, other = dom ? ids.filter((s) => !s.email.endsWith('@' + dom)).length : 0;
+      if (!sure(`학생 아이디 ${ids.length}개를 찾았어요${named ? ` (학번 · 이름까지 있는 학생 ${named}명)` : ''}. ${g.name ? `'${g.name}' 분류에` : '학생 명단에'} 넣을까요?${other ? `\n이 가운데 ${other}개는 메일 주소가 @${dom} 이 아닙니다.` : ''}\n\n${ids.slice(0, 5).map((s) => idText(s, dom)).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`, () => add(btn, ids, from))) return;
+      run(btn, async () => {
+        const r = await api.studentIdsAdd(ids, g.name || undefined);
+        tell(`${r.added}개를 새로 넣었어요.` + (ids.length - r.added - r.skipped ? ` ${ids.length - r.added - r.skipped}개는 이미 명단에 있었어요.` : '') + (r.skipped ? ` ${r.skipped}개는 선생님 계정이라 넣지 않았어요.` : ''));
+      }, err);
+    };
+    const file = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true });
+    const pick = h('button', { class: 'btn small', onclick: () => file.click() }, '엑셀 파일 올리기');
+    file.onchange = async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f) return;
+      try { add(pick, pickIds(await readTable(f)), '파일'); } catch (x) { err.textContent = x.message; }
+    };
+    return [
+      h('div', { class: 'pad' },
+        g.name !== '' && h('div', { class: 'acts' }, pick, file,
+          items.length > 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${g.name ? `'${g.name}' 분류의 아이디` : '학생 명단'} ${items.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.${list.length === items.length ? '\n명단이 모두 비면 교육청 계정이면 누구나 학생으로 가입할 수 있게 됩니다.' : ''}`)) run(e.target, () => api.studentIdsClear(g.name ?? undefined), err); } }, g.name ? '이 분류 비우기' : '명단 비우기'),
+          g.name && items.length === 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`'${g.name}' 분류를 지울까요?`)) run(e.target, () => api.studentGroupRemove(g.name), err); } }, '분류 지우기')),
+        g.name === '' && h('div', { class: 'acts' }, h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`분류 없는 아이디 ${items.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.`)) run(e.target, () => api.studentIdsClear(''), err); } }, '모두 비우기')),
+        g.name !== '' && box, err,
+        g.name !== '' && h('button', { class: 'btn small ghost', onclick: (e) => add(e.target, typedIds(box.value, dom), '적은 내용') }, '적은 아이디 넣기')),
+      h('div', { class: 'scroll' }, items.map((s) => h('div', { class: 'item' },
+        h('div', {}, h('b', {}, idText(s, dom || ALLOWED_DOMAIN)), h('span', {}, s.joined ? '가입함' : '아직 로그인 안 함')),
+        h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${s.email} 을 학생 명단에서 뺄까요?\n이미 가입한 학생이면 계정은 그대로 남습니다.`)) run(e.target, () => api.studentIdsRemove(s.email)); } }, '빼기')))),
+    ];
   };
-  const file = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true });
-  const pick = h('button', { class: 'btn small', onclick: () => file.click() }, '엑셀 파일 올리기');
-  file.onchange = async () => {
-    const f = file.files[0]; file.value = '';
-    if (!f) return;
-    try { add(pick, pickIds(await readTable(f)), '파일'); } catch (x) { err.textContent = x.message; }
-  };
-  return h('details', { class: 'panel fold', open: idsOpen, ontoggle: (e) => { idsOpen = e.target.open; } },
-    h('summary', {}, `학생 명단 ${list.length}명`, h('span', {}, list.length ? `가입 ${joined}명 · 명단에 있는 아이디만 학생으로 들어옵니다` : '비어 있어서 지금은 교육청 계정이면 누구나 학생으로 가입할 수 있습니다')),
-    h('div', { class: 'pad' },
-      h('p', { class: 'hint' }, 'AIEP에서 내려받은 학생 목록 엑셀을 그대로 올리면 아이디만 골라 넣습니다. 학교에서 만들어 준 구글 아이디(다른 메일 주소)도 넣을 수 있고, 명단에 있는 아이디는 교육청 계정이 아니어도 학생으로 로그인됩니다.'),
-      h('p', { class: 'hint' }, '엑셀 첫 줄에 "학번"과 "이름" 칸이 있거나 아래 칸에 "아이디, 학번, 이름"으로 적으면 학번 · 이름까지 저장합니다. 그 학생은 처음 로그인할 때 아무것도 적지 않고 바로 들어옵니다.'),
-      h('div', { class: 'acts' }, pick, file,
-        list.length > 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`학생 명단 ${list.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.\n비워 두면 교육청 계정이면 누구나 학생으로 가입할 수 있게 됩니다.`)) run(e.target, () => api.studentIdsClear(), err); } }, '명단 비우기')),
-      box, err,
-      h('button', { class: 'btn small ghost', onclick: (e) => add(e.target, typedIds(box.value), '적은 내용') }, '적은 아이디 넣기')),
-    h('div', { class: 'scroll' }, list.map((s) => h('div', { class: 'item' },
-      h('div', {}, h('b', {}, idText(s)), h('span', {}, s.joined ? '가입함' : '아직 로그인 안 함')),
-      h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${s.email} 을 학생 명단에서 뺄까요?\n이미 가입한 학생이면 계정은 그대로 남습니다.`)) run(e.target, () => api.studentIdsRemove(s.email)); } }, '빼기')))));
+  const hints = [
+    h('p', { class: 'hint' }, 'AIEP에서 내려받은 학생 목록 엑셀을 그대로 올리면 아이디만 골라 넣습니다. 학교에서 만들어 준 구글 아이디(다른 메일 주소)도 넣을 수 있고, 명단에 있는 아이디는 교육청 계정이 아니어도 학생으로 로그인됩니다.'),
+    h('p', { class: 'hint' }, '엑셀 첫 줄에 "학번"과 "이름" 칸이 있거나 아래 칸에 "아이디, 학번, 이름"으로 적으면 학번 · 이름까지 저장합니다. 그 학생은 처음 로그인할 때 아무것도 적지 않고 바로 들어옵니다.'),
+  ];
+  const summary = h('summary', {}, `학생 명단 ${list.length}명`, h('span', {}, list.length ? `가입 ${joined}명 · 명단에 있는 아이디만 학생으로 들어옵니다` : '비어 있어서 지금은 교육청 계정이면 누구나 학생으로 가입할 수 있습니다'));
+  const outer = { class: 'panel fold', open: idsOpen, ontoggle: (e) => { if (e.target === e.currentTarget) idsOpen = e.target.open; } };
+  if (!groups) return h('details', outer, summary, h('div', { class: 'pad' }, hints), inside({ name: null, domain: '' }, list));
+  const rest = list.filter((s) => !groups.some((g) => g.name === s.grp));
+  const sections = [...groups.map((g) => [g, list.filter((s) => s.grp === g.name)]), ...(rest.length ? [[{ name: '', domain: '' }, rest]] : [])];
+  const gErr = h('p', { class: 'err', role: 'alert' });
+  const gName = h('input', { maxlength: 30, placeholder: '분류 이름 (예: 회현 아이디)', 'aria-label': '새 분류 이름' });
+  const gDom = h('input', { maxlength: 60, placeholder: '메일 주소 뒷부분 (예: hoehyun.ms.kr)', 'aria-label': '새 분류의 메일 주소 뒷부분' });
+  return h('details', outer, summary,
+    h('div', { class: 'pad' }, hints, h('p', { class: 'hint' }, '아이디는 아래 분류를 펼쳐서 넣습니다. 분류는 보기 편하게 나누는 것이고, 어느 분류에 있든 명단에 있는 아이디는 똑같이 학생으로 로그인됩니다.')),
+    sections.map(([g, items]) => h('details', { class: 'fold idgroup', open: idsOpenGroups.has(g.name), ontoggle: (e) => { if (e.target !== e.currentTarget) return; if (e.target.open) idsOpenGroups.add(g.name); else idsOpenGroups.delete(g.name); } },
+      h('summary', {}, `${g.name || '분류 없음'} ${items.length}명`, h('span', {}, [g.domain && '@' + g.domain, `가입 ${items.filter((s) => s.joined).length}명`].filter(Boolean).join(' · '))),
+      inside(g, items))),
+    h('div', { class: 'pad idgroup-new' },
+      h('label', {}, '분류 추가'),
+      h('div', { class: 'acts' }, gName, gDom,
+        h('button', { class: 'btn small ghost', onclick: (e) => { gErr.textContent = ''; if (!gName.value.trim()) { gErr.textContent = '분류 이름을 적어 주세요.'; return; } idsOpenGroups.add(gName.value.trim()); run(e.target, () => api.studentGroupAdd(gName.value, gDom.value), gErr); } }, '분류 만들기')),
+      h('p', { class: 'hint' }, '메일 주소 뒷부분을 적어 두면, 그 분류에 아이디를 적을 때 @ 뒤를 생략할 수 있고 이미 들어 있던 같은 주소의 아이디가 그 분류로 모입니다. 비워 둬도 됩니다.'),
+      gErr));
 }
-
 // ── 관리자: 들어와 있는 선생님 목록. 여기서 다른 선생님을 관리자로 지정하거나 해제한다
 let staffOpen = false;
 function staffPanel(list, me) {
@@ -259,6 +288,7 @@ async function homeView(me) {
   // 서버에 0003_admins.sql 을 아직 실행하지 않았으면 목록을 못 받는다. 그때는 이 칸만 빼고 나머지는 그대로 보여 준다
   const staff = admin ? await api.staffList().catch(() => null) : null;
   const ids = admin ? await api.studentIds().catch(() => null) : null;   // 0005_student_ids.sql 실행 전에는 이 칸을 숨긴다
+  const idGroups = ids ? await api.studentGroups().catch(() => null) : null;   // 0022_id_groups.sql 실행 전에는 분류 없이 보여 준다
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   return frame(me,
     h('section', { class: 'hero' },
@@ -273,7 +303,7 @@ async function homeView(me) {
           h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
     admin && rosterPanel(await api.allowedList()),
     staff && staffPanel(staff, me),
-    ids && studentPanel(ids),
+    ids && studentPanel(ids, idGroups),
     h('p', { class: 'section' }, '방'),
     h('section', { class: 'rooms' }, ROOMS.filter((r) => canEnter(r, me)).map((r) => h('a', { class: 'room', href: '#/room/' + r.id },
       h('h3', {}, r.name, r.sub && h('small', {}, r.sub)),

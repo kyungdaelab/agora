@@ -11,7 +11,8 @@
 //   allowedList() · allowedAdd([{ email, name, duty }]) · allowedRemove(email)
 //                           → 미리 등록한 선생님 명단. 명단의 메일로 로그인하면 승인 없이 바로 선생님 (관리자만)
 //   allowedGrant(email, 'admin' | 'club' | 'files' | 'cert', on) → 명단의 선생님에게 권한을 미리 준다. 아직 안 들어온 사람은 처음 로그인할 때 받는다
-//   studentIds() · studentIdsAdd([email]) · studentIdsRemove(email) · studentIdsClear()
+//   studentGroups() · studentGroupAdd(name, domain) · studentGroupRemove(name) → 학생 명단의 분류 (관리자만)
+//   studentIds() · studentIdsAdd([email], grp) · studentIdsRemove(email) · studentIdsClear(grp)
 //                           → 학생 명단(AIEP 아이디). 명단이 있으면 명단의 아이디만 학생으로 가입할 수 있다 (관리자만)
 //   staffList() · setAdmin(id, on) → 들어와 있는 선생님 목록, 관리자 지정 · 해제 (관리자만)
 import { SUPABASE_URL, SUPABASE_KEY, ALLOWED_DOMAIN } from './config.js';
@@ -32,6 +33,9 @@ const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? {
 };
 const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
 
+// 학생 명단의 분류 (예: AIEP 아이디, 회현 아이디). domain = 그 분류의 메일 주소 뒷부분
+const demoGroups = (s) => s.idGroups ?? [{ name: 'AIEP 아이디', domain: ALLOWED_DOMAIN }, { name: '회현 아이디', domain: 'hoehyun.ms.kr' }];
+
 const demo = {
   async whoami() { return load().me ?? { kind: 'none' }; },
   async signIn(want) {
@@ -45,9 +49,22 @@ const demo = {
       : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
   },
-  async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, code: '', name: '', ...(s.studentInfo ?? {})[email], joined: false })); },
+  async studentIds() { const s = load(), gs = demoGroups(s); return (s.studentIds ?? []).map((email) => ({ email, code: '', name: '', ...(s.studentInfo ?? {})[email], joined: false,
+    grp: (s.studentGrp ?? {})[email] ?? gs.find((g) => g.domain && email.endsWith('@' + g.domain))?.name ?? '' })); },
+  async studentGroups() { return demoGroups(load()); },
+  async studentGroupAdd(name, domain) {
+    const s = load(), gs = demoGroups(s); name = name.trim(); domain = domain.trim().toLowerCase().replace(/^@/, '');
+    if (!name || name.length > 30) throw new Error('분류 이름을 1 ~ 30자로 적어 주세요');
+    if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) throw new Error('메일 주소 뒷부분이 맞지 않습니다: ' + domain);
+    if (gs.some((g) => g.name === name)) throw new Error('같은 이름의 분류가 이미 있습니다');
+    s.idGroups = [...gs, { name, domain }]; save(s);
+  },
+  async studentGroupRemove(name) {
+    if ((await demo.studentIds()).some((i) => i.grp === name)) throw new Error('이 분류에 아이디가 남아 있습니다. 먼저 비운 뒤 지워 주세요');
+    const s = load(); s.idGroups = demoGroups(s).filter((g) => g.name !== name); save(s);
+  },
   // emails: "메일" 또는 { email, code, name }
-  async studentIdsAdd(emails) {
+  async studentIdsAdd(emails, grp) {
     const s = load(), have = new Set(s.studentIds ?? []), staff = new Set((s.allowed ?? []).map((a) => a.email));
     let added = 0, skipped = 0; s.studentInfo ??= {};
     for (const x of emails) {
@@ -55,12 +72,13 @@ const demo = {
       if (staff.has(e)) { skipped++; continue; }
       if (!have.has(e)) { have.add(e); added++; }
       if (x.code && x.name) s.studentInfo[e] = { code: x.code, name: x.name };
+      if (grp) (s.studentGrp ??= {})[e] = grp;
     }
     s.studentIds = [...have].sort(); save(s);
     return { added, skipped };
   },
   async studentIdsRemove(email) { const s = load(); s.studentIds = (s.studentIds ?? []).filter((e) => e !== email); save(s); },
-  async studentIdsClear() { const s = load(); s.studentIds = []; save(s); },
+  async studentIdsClear(grp) { const all = grp == null ? [] : (await demo.studentIds()).filter((i) => i.grp !== grp).map((i) => i.email); const s = load(); s.studentIds = all; save(s); },
   async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, files: false, cert: false, after: false, ...a })); },
   async allowedGrant(email, grant, on) { const s = load(); s.allowed.find((a) => a.email === email)[grant] = on; save(s); },
   async allowedAdd(rows) {
@@ -145,9 +163,13 @@ const real = {
   setAdmin: (id, on) => rpc('sr_set_admin', { p_user: id, p_on: on }),
   setRole: (id, role, on) => rpc('sr_set_role', { p_user: id, p_role: role, p_on: on }),
   studentIds: () => rpc('sr_student_ids_list'),
-  studentIdsAdd: (emails) => rpc('sr_student_ids_add', { p_emails: emails }),
+  // 분류(grp)는 db/0022_id_groups.sql 을 실행한 뒤에 쓴다. 그 전에는 studentGroups 가 실패하고, 화면은 분류 없이 예전처럼 동작한다
+  studentGroups: () => rpc('sr_id_groups_list'),
+  studentGroupAdd: (name, domain) => rpc('sr_id_group_add', { p_name: name, p_domain: domain }),
+  studentGroupRemove: (name) => rpc('sr_id_group_remove', { p_name: name }),
+  studentIdsAdd: (emails, grp) => (grp ? rpc('sr_ids_add', { p_emails: emails, p_grp: grp }) : rpc('sr_student_ids_add', { p_emails: emails })),
   studentIdsRemove: (email) => rpc('sr_student_ids_remove', { p_email: email }),
-  studentIdsClear: () => rpc('sr_student_ids_clear'),
+  studentIdsClear: (grp) => (grp == null ? rpc('sr_student_ids_clear') : rpc('sr_ids_clear', { p_grp: grp })),
 };
 
 export const api = DEMO ? demo : real;
