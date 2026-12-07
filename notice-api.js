@@ -12,7 +12,7 @@ const plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return i
 
 export const KINDS = ['공지', '수행평가', 'TSC', '자료'];
 // 교과별 게시판. 알림을 올릴 때 교과를 고르면 그 교과 게시판에 모인다 (고르지 않으면 "학교 공지")
-export const SUBJECTS = ['국어', '영어', '수학', '사회', '역사', '도덕', '과학', '기술·가정', '정보', '체육', '음악', '미술', '진로', '창체·동아리', '기타'];
+export const SUBJECTS = ['국어', '영어', '수학', '사회', '역사', '도덕', '과학', '기술·가정', '정보', '체육', '음악', '미술', '진로', '보건', '사서', '창체·동아리', '기타'];
 // 올릴 수 있는 파일: 문서 · 사진 · 압축 파일, 하나에 20MB 까지, 알림 하나에 5개까지
 export const MAX_SIZE = 20 * 1024 * 1024, MAX_FILES = 5;
 const EXTS = ['pdf', 'hwp', 'hwpx', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'zip', 'txt', 'csv'];

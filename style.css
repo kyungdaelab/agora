@@ -404,7 +404,7 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .fold .idgroup-new { margin-top: 4px; border-top: 1px dashed var(--line); } .fold .idgroup-new .acts { align-items: center; }
 .fold .idgroup-new input { flex: 1 1 200px; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 15px; }
 /* 학생 알림판 (교과별 게시판) */
-.dy .nb-top { margin-top: 0; margin-bottom: 6px; }
+.dy .nb-top { margin-top: 20px; margin-bottom: 10px; } .dy .nb-form { margin-top: 20px; }
 .dy .nb-boards, .dy .nb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; }
 .dy .nb-board, .dy .nb-chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 14px; min-height: 40px; font: inherit; font-size: 14.5px; cursor: pointer; }
 .dy .nb-board span, .dy .nb-chip span { color: var(--sub); font-size: 12.5px; margin-left: 2px; }
