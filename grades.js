@@ -1,0 +1,281 @@
+// 성적 확인 — 선생님이 성적확인서(워드 파일)를 올리면, 학생이 자기 것만 보고 휴대전화로 서명한다
+//   선생님: 성적확인서 올리기 · 학생에게 보이기/숨기기 · 서명 현황 · 한 장씩 또는 모두 인쇄(PDF 저장) · 서명 지우기
+//   학생  : 내 성적확인서 보기 → 서명 칸에 손가락으로 서명 → 서명이 성적표의 "학생 서명" 자리에 들어감 → PDF 로 저장
+//   성적표는 IB 점수와 한국 교육과정 점수를 한 표에 나란히 보여 준다 (칸 이름은 올린 파일을 그대로 따른다)
+import { gr } from './grades-api.js';
+import { unzip } from './xlsx.js';
+import { sure } from './ask.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+const dayOf = (at) => { const [y, m, d] = String(at).slice(0, 10).split('-').map(Number); return `${y}년 ${m}월 ${d}일`; };
+
+// ───────── 워드 파일(.docx) 읽기
+//   학생마다 [학번 · 성명 표] [점수표] [평가 이유 같은 한 칸짜리 표 …] [학생 서명 표] 가 되풀이되는 양식을 읽는다
+export async function parseDocx(bytes) {
+  const xml = (await unzip(bytes).catch(() => ({})))['word/document.xml'];
+  if (!xml) throw new Error('워드 파일(.docx)이 아니거나 내용을 읽을 수 없어요');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  const paraText = (p) => { let t = ''; for (const n of p.getElementsByTagName('*')) { if (n.nodeName === 'w:t') t += n.textContent; else if (n.nodeName === 'w:tab') t += ' '; else if (n.nodeName === 'w:br' && n.getAttribute('w:type') !== 'page') t += '\n'; } return t; };
+  const cellText = (tc) => [...tc.getElementsByTagName('w:p')].map(paraText).join('\n').trim();
+  const body = doc.getElementsByTagName('w:body')[0];
+  if (!body) throw new Error('워드 파일의 내용을 읽을 수 없어요');
+  const parts = [];   // 문서를 위에서부터: 글 한 줄(문자열) 또는 표(줄의 배열)
+  for (const el of body.children) {
+    if (el.nodeName === 'w:p') { const t = paraText(el).trim(); if (t) parts.push(t); }
+    else if (el.nodeName === 'w:tbl') parts.push(kids(el, 'w:tr').map((tr) => kids(tr, 'w:tc').map(cellText)));
+  }
+  const isInfo = (x) => Array.isArray(x) && x[0]?.[0]?.replace(/\s/g, '') === '학번';
+  const starts = parts.map((x, i) => (isInfo(x) ? i : -1)).filter((i) => i >= 0);
+  if (!starts.length) throw new Error('"학번" 으로 시작하는 표를 찾지 못했어요. 성적확인서 양식이 맞는지 확인해 주세요');
+  const before = parts.slice(0, starts[0]).filter((x) => typeof x === 'string');
+  const out = { title: before.at(-2) ?? before.at(-1) ?? '성적 확인서', subtitle: before.length > 1 ? before.at(-1) : '', note: '', footer: '', cols: [], rows: [] };
+  starts.forEach((at, k) => {
+    const block = parts.slice(at, starts[k + 1] ?? parts.length), info = {};
+    for (const row of block[0]) for (let i = 0; i + 1 < row.length; i += 2) info[row[i].replace(/\s/g, '')] = row[i + 1];
+    const r = { code: (info['학번'] ?? '').replace(/\D/g, ''), name: (info['성명'] ?? info['이름'] ?? '').trim(), team: '', items: [], boxes: [] };   // 모둠은 쓰지 않으므로 저장하지 않는다
+    let signAt = -1;
+    block.slice(1).forEach((x, i) => {
+      if (typeof x === 'string') { if (k === 0 && x.startsWith('※')) out.note = [out.note, x].filter(Boolean).join('\n'); return; }
+      const label = x[0]?.[0] ?? '';
+      if (x[0].length >= 3 && !r.items.length) { if (k === 0) out.cols = x[0]; r.items = x.slice(1).map((row) => out.cols.map((_, j) => row[j] ?? '')); }
+      else if (label.includes('서명')) signAt = i + 1;
+      else if (x[0].length === 1) r.boxes.push({ title: label, body: x.slice(1).map((row) => row[0]).join('\n') });
+    });
+    // 맨 끝 학생의 서명 표 다음 줄이 바닥글 (예: 회현중학교 2학년 미술)
+    if (k === starts.length - 1 && signAt >= 0) out.footer = block.slice(signAt + 1).find((x) => typeof x === 'string') ?? '';
+    out.rows.push(r);
+  });
+  const bad = out.rows.find((r) => !/^\d{4,6}$/.test(r.code) || !r.name);
+  if (bad) throw new Error(`학번이나 이름을 읽지 못한 학생이 있어요 (${bad.code || '학번 없음'} ${bad.name})`);
+  const codes = out.rows.map((r) => r.code), twice = codes.find((c, i) => codes.indexOf(c) !== i);
+  if (twice) throw new Error(`학번 ${twice} 이(가) 두 번 들어 있어요`);
+  if (!out.cols.length) throw new Error('점수표를 찾지 못했어요');
+  return out;
+}
+
+// ───────── 성적표 한 장 (화면 · 인쇄 · PDF 모두 같은 모양)
+//   학생에게 주는 자료에는 학번 · 이름이 없다(서버가 뺀다). 그때는 학번 · 성명 줄을 그리지 않는다. 선생님 화면에만 나온다
+function sheet(rep, r) {
+  const sign = r.sign && PNG.test(r.sign) ? `<img class="gr-sig" src="${r.sign}" alt="학생 서명">` : '<span class="gr-line">서명: ______________________________</span>';
+  return `<section class="sheet gr-sheet">
+    <h2 class="gr-title">${esc(rep.title)}</h2>${rep.subtitle ? `<p class="gr-sub">${esc(rep.subtitle)}</p>` : ''}
+    <table class="gr-info">${r.code ? `<tr><th>학번</th><td>${esc(r.code)}</td><th>성명</th><td>${esc(r.name)}</td></tr>` : ''}
+      <tr><th>확인일</th><td colspan="3">${r.signedAt ? dayOf(r.signedAt) : '년 &emsp; 월 &emsp; 일'}</td></tr></table>
+    <table class="gr-score"><thead><tr>${rep.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${r.items.map((row, i) => `<tr class="${i === r.items.length - 1 && /합계|총점/.test(row[0] + row[1]) ? 'sum' : ''}">${row.map((c, j) => `<td data-l="${esc(rep.cols[j])}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    ${r.boxes.map((b) => `<div class="gr-box"><h3>${esc(b.title)}</h3><p>${esc(b.body)}</p></div>`).join('')}
+    ${rep.note ? `<p class="gr-note">${esc(rep.note)}</p>` : ''}
+    <div class="gr-box gr-signbox"><h3>학생 서명</h3><div class="gr-sigarea">${sign}</div></div>
+    ${rep.footer ? `<p class="gr-foot">${esc(rep.footer)}</p>` : ''}</section>`;
+}
+
+// 주소를 QR 그림으로 그린다 (아래에 설명 글 한 줄). 저장하면 그대로 PNG 파일이 된다
+async function drawQr(canvas, text, caption) {
+  const { default: qrcode } = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
+  const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), quiet = 4, cell = 8, size = (n + quiet * 2) * cell, foot = 56;
+  canvas.width = size; canvas.height = size + foot;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect((c + quiet) * cell, (r + quiet) * cell, cell, cell);
+  g.font = '700 26px "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.fillText(caption, size / 2, size + 22);
+}
+
+// 열람 기록의 이름과, 서명 현황표 한 칸에 적는 요약
+const KIND = { open: '열어 봄', key: '캡처 · 저장 단축키', leave: '다른 화면으로 넘어감', pdf: 'PDF 저장' };
+const logText = (g) => (!g || !(g.open || g.key || g.leave || g.pdf) ? '-' : [g.open && `열람 ${g.open}`, g.key && `<span class="pill st-수정">단축키 ${g.key}</span>`, g.leave && `벗어남 ${g.leave}`, g.pdf && `PDF ${g.pdf}`].filter(Boolean).join(' · '));
+
+// 손가락 · 펜 · 마우스로 쓰는 서명 칸
+function signPad(canvas) {
+  const c = canvas.getContext('2d'); let on = false, used = false, last;
+  const pos = (e) => { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) * canvas.width / b.width, (e.clientY - b.top) * canvas.height / b.height]; };
+  c.lineWidth = 5; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = c.fillStyle = '#111';
+  canvas.onpointerdown = (e) => { e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); on = used = true; last = pos(e); c.beginPath(); c.arc(last[0], last[1], 2.5, 0, 7); c.fill(); };
+  canvas.onpointermove = (e) => { if (!on) return; e.preventDefault(); const p = pos(e); c.beginPath(); c.moveTo(...last); c.lineTo(...p); c.stroke(); last = p; };
+  canvas.onpointerup = canvas.onpointercancel = () => { on = false; };
+  return { clear() { c.clearRect(0, 0, canvas.width, canvas.height); used = false; }, used: () => used, png: () => canvas.toDataURL('image/png') };
+}
+
+export async function mountGrades(root, me) {
+  let B, cur = null, draft = null, show = null, pad = null, busy = false, labels = false;
+  const shareUrl = location.origin + location.pathname + '#/room/grades';   // 학생에게 알릴 주소 (QR 도 이 주소)   // cur: 연 성적확인서 { report, rows }, draft: 읽어 둔 워드 파일, show: 아래에 펼친 성적표
+  const $ = (id) => root.querySelector('#' + id);
+  const toast = (m) => { const t = $('gr-toast'); if (!t) return; t.textContent = String(m?.message ?? m); t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 4000); };
+  const load = async () => { B = await gr.boot(me); if (cur) cur = await gr.open(me, cur.report.id).catch(() => null); };
+  const act = async (work, done) => { if (busy) return; busy = true; try { await work(); await load(); draw(); if (done) toast(done); } catch (e) { toast(e); } finally { busy = false; } };
+  const print = (name) => { const old = document.title; document.title = name; window.print(); setTimeout(() => (document.title = old), 1000); };
+  // 학생 화면: 연 성적표(openId)는 OPEN_SECONDS 초 뒤에 다시 잠근다. 서명을 쓰는 동안과 PDF 로 저장할 때는 시간을 다시 채운다
+  const OPEN_SECONDS = 60;
+  let openId = null, left = 0, timer = null;
+  const lock = (why) => { clearInterval(timer); timer = null; openId = null; if (root.isConnected) { draw(); if (why) toast(why); } };
+  // 열람 기록 (선생님이 본다): open 열어 봄 · key 캡처 단축키 · leave 열어 둔 채 다른 화면으로 · pdf PDF 저장
+  const note = (kind) => { if (openId) gr.log(me, openId, kind).catch(() => {}); };
+  const unlock = (id) => {
+    openId = id; left = OPEN_SECONDS; clearInterval(timer); note('open');
+    timer = setInterval(() => {
+      if (!root.isConnected) return lock();
+      if (--left <= 0) return lock('1분이 지나 성적확인서를 다시 잠갔어요');
+      const el = $('gr_left'); if (el) el.textContent = left;
+    }, 1000);
+  };
+  const more = () => { if (openId) { left = OPEN_SECONDS; const el = $('gr_left'); if (el) el.textContent = left; } };
+  // 열어 둔 동안의 지킴이. 웹사이트가 화면 캡처 자체를 막을 수는 없어서, 할 수 있는 것만 한다:
+  //   · 컴퓨터 자판의 캡처 · 저장 · 인쇄 단축키가 눌리면 바로 잠그고 기록한다 (휴대전화의 캡처 버튼은 알 수 없다)
+  //   · 다른 창 · 앱으로 넘어가면 잠그고 기록한다   · 성적표 위에서 마우스 오른쪽 단추 · 복사 · 끌기를 막는다
+  let printing = 0;
+  const caught = (e) => {
+    if (!openId || !root.isConnected) return;
+    const k = (e.key ?? '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (!(k === 'printscreen' || (e.metaKey && e.shiftKey && ['3', '4', '5', 's'].includes(k)) || (mod && ['p', 's'].includes(k)))) return;
+    e.preventDefault();
+    navigator.clipboard?.writeText('').catch(() => {});   // PrintScreen 으로 복사된 화면을 비운다 (되는 브라우저에서만)
+    note('key'); lock('화면 캡처 · 저장 단축키가 눌려 성적확인서를 잠갔어요. 누른 기록이 선생님께 남았습니다');
+  };
+  const away = () => { if (openId && root.isConnected && Date.now() > printing && (document.hidden || !document.hasFocus())) { note('leave'); lock('다른 화면으로 넘어가서 성적확인서를 잠갔어요'); } };
+  const block = (e) => { if (openId && e.target.closest?.('.gr-guard')) e.preventDefault(); };
+  const guard = () => {
+    for (const t of ['keydown', 'keyup']) document.addEventListener(t, caught, true);
+    document.addEventListener('visibilitychange', away); window.addEventListener('blur', away);
+    for (const t of ['contextmenu', 'copy', 'dragstart']) document.addEventListener(t, block, true);
+  };
+
+  root.innerHTML = '<div class="card">불러오는 중…</div>';
+  try { await load(); }
+  catch (e) { root.innerHTML = `<div class="card"><h2>성적 확인을 열 수 없어요</h2><p>${esc(e.message ?? e)}</p><p class="muted">서버에 0018_grades.sql 을 아직 실행하지 않았다면 먼저 실행해 주세요.</p></div>`; return; }
+
+  // ── 학생
+  function studentHtml() {
+    if (!B.mine.length) return `<div class="card"><h2>내 성적확인서</h2><p class="muted">아직 올라온 성적확인서가 없어요. 선생님이 올리면 여기에 나타납니다.</p>
+      <p class="muted">올라왔다고 들었는데 보이지 않으면, 가입할 때 적은 학번과 이름이 성적확인서와 같은지 담당 선생님께 확인해 주세요.</p></div>`;
+    // 성적표는 잠겨 있다가, 열면 1분 동안만 보이고 다시 잠긴다 (남이 보지 않도록)
+    const r = B.mine.find((x) => x.id === openId);
+    if (!r) return `<div class="card"><h2>내 성적확인서</h2><p class="muted">🔒 성적확인서는 잠겨 있습니다. 열면 <b>1분 뒤에 자동으로 다시 잠기니</b>, 다른 사람이 보지 않는 곳에서 열어 주세요. 잠긴 뒤에도 다시 열 수 있습니다.</p>
+      <p class="note gr-warn">⚠️ 성적확인서를 <b>캡처하거나 사진으로 찍거나 다른 사람에게 보내면 안 됩니다.</b> 열어 본 시각과 횟수, 캡처 단축키를 누른 기록, 열어 둔 채 다른 화면으로 넘어간 기록이 남고 선생님이 확인합니다.</p>
+      ${B.mine.map((x) => `<div class="line gr-item"><div><b>${esc(x.report.title)}</b><div class="muted">${x.sign ? `서명함 · ${esc(x.signedAt)}` : '아직 서명하지 않았어요'}</div></div>
+      <button class="btn small" data-gr="view" data-id="${x.id}">${x.sign ? '열어 보기' : '열어서 확인하고 서명하기'}</button></div>`).join('')}</div>`;
+    return `<div class="gr-timer"><span>🔓 <b id="gr_left">${left}</b>초 뒤에 다시 잠깁니다</span><button class="btn small ghost" data-gr="lock">지금 잠그기</button></div>
+      <p class="note gr-warn">⚠️ 캡처 · 촬영 금지. 지금 열어 본 기록이 남았고, 캡처 단축키를 누르거나 다른 화면으로 넘어가면 바로 잠기며 그 기록도 선생님께 남습니다.</p>
+      <div class="gr-guard"><div class="sheets gr-sheets">${sheet(r.report, r)}</div>
+        <div class="gr-mark" aria-hidden="true">${`<span>본인 확인용 · ${new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>`.repeat(40)}</div></div>
+      ${r.sign ? `<div class="card"><h3>서명을 마쳤어요</h3><p class="muted">서명한 성적확인서가 저장되었습니다. 아래 버튼을 누르고 인쇄 창에서 <b>PDF로 저장</b>을 고르면 내 휴대전화나 컴퓨터에 따로 받아 둘 수 있습니다.</p>
+          <div class="dy-row"><button class="btn" data-gr="pdf" data-id="${r.id}">PDF로 저장 · 인쇄</button></div></div>`
+        : `<div class="card gr-pad"><h3>학생 서명</h3><p class="muted">성적과 평가 내용을 모두 읽었으면 아래 칸에 손가락으로 서명해 주세요. 저장한 뒤에는 고칠 수 없습니다.</p>
+          <canvas id="gr_canvas" width="900" height="450" aria-label="서명하는 칸"></canvas>
+          <div class="dy-row"><button class="btn ghost" data-gr="clear">다시 쓰기</button><button class="btn" data-gr="sign" data-id="${r.id}">서명 저장</button></div></div>`}`;
+  }
+
+  // ── 선생님
+  const draftHtml = () => `<div class="card rs-form"><h3>${draft.id ? '성적 다시 올리기' : '새 성적확인서'}</h3>
+      <p class="muted">파일에서 학생 <b>${draft.rows.length}명</b>을 읽었습니다. 점수표 칸: ${draft.cols.map(esc).join(' · ')}</p>
+      <label for="gr_title">성적확인서 이름 (학생에게 보이는 제목)</label><input id="gr_title" maxlength="100" value="${esc(draft.title)}">
+      <label for="gr_sub">작은 제목</label><input id="gr_sub" maxlength="200" value="${esc(draft.subtitle)}">
+      <div class="row2"><div><label for="gr_year">학년도</label><input id="gr_year" type="number" value="${draft.year}"></div>
+      <div><label for="gr_foot">맨 아래 글</label><input id="gr_foot" maxlength="200" value="${esc(draft.footer)}"></div></div>
+      ${draft.id ? '<p class="note">성적이나 글이 바뀐 학생은 서명이 지워져 다시 서명해야 합니다. 바뀌지 않은 학생의 서명은 그대로 남습니다. 파일에 없는 학번은 지워집니다.</p>' : ''}
+      <div class="dy-row"><button class="btn" data-gr="saveDraft">${draft.id ? '바꿔 올리기' : '올리기'}</button><button class="btn ghost" data-gr="cancel">취소</button></div></div>`;
+  const pick = (label, id = '') => `<label class="btn small ${id ? 'ghost' : ''} gr-file">${label}<input type="file" accept=".docx" data-gr-file="${id}" hidden></label>`;
+
+  function listHtml() {
+    return `<div class="note">성적확인서 워드 파일(.docx)을 올리면 학생마다 한 장씩 나뉘어 들어갑니다. 학생은 로그인해서 <b>자기 것만</b> 보고 휴대전화로 서명합니다. 올린 선생님과 총 관리자만 열 수 있습니다.</div>
+      <div class="dy-row rs-admin">${pick('+ 성적확인서 올리기 (.docx)')}</div>
+      ${draft && !draft.id ? draftHtml() : ''}
+      <div class="card gr-share"><h3>학생에게 알릴 주소 · QR</h3><p class="muted">학생이 이 주소나 QR로 들어와 로그인하면 바로 성적 확인 화면이 열립니다. 주소만으로는 아무 성적도 보이지 않고, 로그인한 학생 본인 것만 보입니다.</p>
+        <div class="gr-qr"><canvas id="gr_qr" width="10" height="10" aria-label="성적 확인 QR"></canvas>
+          <div><input id="gr_link" readonly value="${esc(shareUrl)}" aria-label="성적 확인 주소">
+            <div class="dy-row"><button class="btn small" data-gr="copyLink">주소 복사</button><button class="btn small ghost" data-gr="saveQr">QR 그림 저장</button></div></div></div></div>
+      <div class="card"><h2>내가 올린 성적확인서</h2>${B.reports.map((p) => `<div class="line gr-item"><div><b>${esc(p.title)}</b> ${p.open ? '<span class="pill mint">학생에게 보임</span>' : '<span class="pill">숨김</span>'}
+          <div class="muted">${p.year}학년도 · 학생 ${p.rows}명 · 서명 ${p.signed}명${p.by ? ` · ${esc(p.by)}` : ''}</div></div>
+          <button class="btn small" data-gr="open" data-id="${p.id}">열기</button></div>`).join('') || '<p class="muted">아직 올린 성적확인서가 없어요.</p>'}</div>`;
+  }
+
+  // 영역 · 목표 고치기: 점수표의 줄마다 앞의 두 칸(한국 영역, IB 목표)에 적힌 글과 그 칸의 이름을 모든 학생에게 똑같이 바꾼다
+  function labelsHtml() {
+    const p = cur.report, items = cur.rows[0].items;
+    return `<div class="card rs-form"><h3>영역 · 목표 고치기</h3><p class="muted">점수표 앞의 두 칸입니다. 여기서 고치면 이 성적확인서의 <b>모든 학생</b>에게 똑같이 바뀝니다. 점수와 평가 글은 그대로이고, 학생의 서명도 지워지지 않습니다.</p>
+      <div class="gr-labels"><div class="row2"><div><label for="gr_c0">첫째 칸 이름</label><input id="gr_c0" maxlength="20" value="${esc(p.cols[0] ?? '')}"></div><div><label for="gr_c1">둘째 칸 이름</label><input id="gr_c1" maxlength="20" value="${esc(p.cols[1] ?? '')}"></div></div>
+      ${items.map((it, i) => `<div class="row2"><div><input class="gr-l0" maxlength="40" aria-label="${i + 1}째 줄 ${esc(p.cols[0] ?? '')}" value="${esc(it[0] ?? '')}"></div><div><input class="gr-l1" maxlength="40" aria-label="${i + 1}째 줄 ${esc(p.cols[1] ?? '')}" value="${esc(it[1] ?? '')}"></div></div>`).join('')}</div>
+      <div class="dy-row"><button class="btn" data-gr="saveLabels">저장</button><button class="btn ghost" data-gr="labels">취소</button></div></div>`;
+  }
+
+  function reportHtml() {
+    const p = cur.report, rows = cur.rows, signed = rows.filter((r) => r.sign);
+    const shown = show === 'all' ? rows : show === 'signed' ? signed : rows.filter((r) => r.id === show);
+    return `<button class="btn small ghost" data-gr="back">← 목록으로</button>
+      <div class="card"><h2>${esc(p.title)}</h2><p class="muted">${p.year}학년도 · 학생 ${rows.length}명 · 서명 ${signed.length}명 · ${p.open ? '학생에게 보이는 중' : '학생에게 숨김'}</p>
+        <div class="dy-row"><button class="btn small ghost" data-gr="toggle">${p.open ? '학생에게 숨기기' : '학생에게 보이기'}</button>
+          <button class="btn small ghost" data-gr="show" data-id="all">모두 펼쳐 보기</button>
+          <button class="btn small ghost" data-gr="show" data-id="signed">서명한 학생만 보기</button>
+          <button class="btn small ghost" data-gr="labels">영역 · 목표 고치기</button>
+          ${pick('성적 다시 올리기 (.docx)', p.id)}
+          <button class="btn small danger" data-gr="remove">지우기</button></div></div>
+      ${draft?.id === p.id ? draftHtml() : ''}${labels && rows.length ? labelsHtml() : ''}
+      <div class="card"><h3>서명 현황</h3><div class="gr-scroll"><table><thead><tr><th>학번</th><th>이름</th><th>서명</th><th>서명한 계정</th><th>열람 기록</th><th></th></tr></thead>
+        <tbody>${rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td>
+          <td>${r.sign ? `<span class="pill mint">서명함</span> <span class="muted">${esc(r.signedAt)}</span>` : '<span class="pill">아직</span>'}</td><td class="muted">${esc((r.signedEmail ?? '').split('@')[0])}</td><td class="muted">${logText(r.log)}</td>
+          <td class="gr-acts"><button class="link" data-gr="show" data-id="${r.id}">보기</button>${r.sign ? `<button class="link danger" data-gr="unsign" data-id="${r.id}">서명 지우기</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+        <p class="muted gr-logn">열람 기록: 학생이 연 횟수, 열어 둔 동안 <b>캡처 · 저장 단축키</b>를 누른 횟수(컴퓨터 자판만 알 수 있습니다), 열어 둔 채 다른 화면으로 넘어간 횟수, PDF 저장을 누른 횟수입니다. 휴대전화의 캡처 버튼은 웹사이트가 알 수 없어 기록되지 않습니다.</p></div>
+      ${cur.events?.length ? `<details class="card gr-events"><summary>최근 열람 기록 ${cur.events.length}줄</summary><div class="gr-scroll"><table><tbody>${cur.events.map((e) => `<tr><td class="muted">${esc(e.at)}</td><td>${esc(e.code)} ${esc(e.name)}</td>
+          <td>${e.kind === 'key' ? '<span class="pill st-수정">캡처 · 저장 단축키</span>' : esc(KIND[e.kind] ?? e.kind)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      ${shown.length ? `<div class="dy-row gr-printbar"><button class="btn" data-gr="print">${shown.length}장 인쇄 · PDF로 저장</button><button class="btn ghost" data-gr="show" data-id="">접기</button></div>
+        <div class="sheets gr-sheets">${shown.map((r) => sheet(p, r)).join('')}</div>` : show ? '<div class="card"><p class="muted">보여 줄 성적확인서가 없어요.</p></div>' : ''}`;
+  }
+
+  function draw() {
+    root.innerHTML = (B.role === 'student' ? studentHtml() : cur ? reportHtml() : listHtml()) + '<div class="dy-toast" id="gr-toast" role="status"></div>';
+    const cv = $('gr_canvas'); pad = cv ? signPad(cv) : null;
+    cv?.addEventListener('pointerdown', more);   // 서명을 쓰는 동안에는 잠기지 않게
+    const q = $('gr_qr'); if (q) drawQr(q, shareUrl, '회현중 성적 확인').catch(() => { q.replaceWith('QR을 만들지 못했어요. 주소를 복사해 주세요.'); });
+  }
+
+  const acts = {
+    view: (id) => { unlock(id); draw(); scrollTo(0, 0); },
+    lock: () => lock('성적확인서를 잠갔어요'),
+    clear: () => { pad?.clear(); more(); },
+    sign: (id) => {
+      if (!pad?.used()) return toast('서명 칸에 먼저 서명해 주세요');
+      if (!sure('이 서명을 저장할까요?\n저장한 뒤에는 고칠 수 없습니다.')) return;
+      const png = pad.png(); more();
+      act(() => gr.sign(me, id, png), '서명을 저장했어요');
+    },
+    pdf: (id) => { const r = B.mine.find((x) => x.id === id); more(); note('pdf'); printing = Date.now() + 4000; print(r.report.title); },
+    open: (id) => act(async () => { cur = { report: { id } }; show = null; draft = null; }),
+    back: () => { cur = null; show = null; draft = null; labels = false; draw(); },
+    copyLink: async () => { try { await navigator.clipboard.writeText(shareUrl); toast('주소를 복사했어요'); } catch { $('gr_link').select(); toast('주소를 골라 두었어요. Ctrl+C 로 복사해 주세요'); } },
+    saveQr: () => $('gr_qr')?.toBlob((blob) => { if (!blob) return toast('QR을 아직 만들지 못했어요'); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '성적확인_QR.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }),
+    labels: () => { labels = !labels; draft = null; draw(); if (labels) root.querySelector('.rs-form')?.scrollIntoView({ behavior: 'smooth' }); },
+    saveLabels: () => {
+      const a = [...root.querySelectorAll('.gr-l0')].map((x) => x.value.trim()), b = [...root.querySelectorAll('.gr-l1')].map((x) => x.value.trim());
+      const cols = [...cur.report.cols]; cols[0] = $('gr_c0').value.trim(); cols[1] = $('gr_c1').value.trim();
+      if (!cols[0] || !cols[1]) return toast('칸 이름을 적어 주세요');
+      const id = cur.report.id, rep = cur.report;
+      act(async () => { await gr.save(me, { id, year: rep.year, title: rep.title, subtitle: rep.subtitle, note: rep.note, footer: rep.footer, cols }); await gr.setLabels(me, id, a.map((x, i) => [x, b[i]])); labels = false; }, '영역 · 목표를 고쳤어요');
+    },
+    cancel: () => { draft = null; draw(); },
+    show: (id) => { show = id || null; draw(); if (show) root.querySelector('.gr-printbar')?.scrollIntoView({ behavior: 'smooth' }); },
+    print: () => print(`${cur.report.title}${show === 'all' ? '' : show === 'signed' ? '_서명한 학생' : '_' + (cur.rows.find((r) => r.id === show)?.name ?? '')}`),
+    toggle: () => act(() => gr.setOpen(me, cur.report.id, !cur.report.open), cur.report.open ? '학생에게 숨겼어요' : '학생에게 보이게 했어요'),
+    unsign: (id) => { const r = cur.rows.find((x) => x.id === id); if (sure(`${r.name} 학생의 서명을 지울까요?\n학생이 다시 서명할 수 있게 됩니다.`)) act(() => gr.unsign(me, id), '서명을 지웠어요'); },
+    remove: () => { if (sure(`'${cur.report.title}' 을(를) 지울까요?\n학생 ${cur.rows.length}명의 성적과 서명이 모두 지워지고 되돌릴 수 없습니다.`)) { const id = cur.report.id; act(async () => { await gr.remove(me, id); cur = null; show = null; }, '지웠어요'); } },
+    saveDraft: () => {
+      const p = { ...draft, title: $('gr_title').value.trim(), subtitle: $('gr_sub').value.trim(), footer: $('gr_foot').value.trim(), year: Number($('gr_year').value) || B.year };
+      if (!p.title) return toast('성적확인서 이름을 적어 주세요');
+      act(async () => { const id = await gr.save(me, p); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
+    },
+  };
+
+  if (B.role === 'student') guard();
+  root.onclick = (e) => { const el = e.target.closest('[data-gr]'); if (el) acts[el.dataset.gr](el.dataset.id); };
+  root.onchange = async (e) => {
+    const input = e.target.closest('[data-gr-file]'); if (!input?.files?.[0]) return;
+    try {
+      const parsed = await parseDocx(new Uint8Array(await input.files[0].arrayBuffer()));
+      // 다시 올릴 때는 지금 제목 · 학년도를 그대로 두고 학생별 성적만 바꾼다
+      draft = input.dataset.grFile ? { ...parsed, id: cur.report.id, title: cur.report.title, subtitle: cur.report.subtitle, footer: cur.report.footer, year: cur.report.year } : { ...parsed, year: B.year };
+      draw(); root.querySelector('.rs-form')?.scrollIntoView({ behavior: 'smooth' });
+    } catch (err) { input.value = ''; toast(err); }
+  };
+  draw();
+}

@@ -39,14 +39,23 @@ const demo = {
     const s = load(), email = 'example@' + ALLOWED_DOMAIN;
     const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
     const ids = s.studentIds ?? [], isStudent = ids.includes(email);
-    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files', 'cert', 'after'].filter((r) => listed[r]), email, name: listed.name || 'example' } : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
+    const info = (s.studentInfo ?? {})[email];   // 학생 명단에 학번 · 이름까지 있으면 적는 화면 없이 바로 학생
+    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files', 'cert', 'after'].filter((r) => listed[r]), email, name: listed.name || 'example' }
+      : want === 'student' && info ? { kind: 'student', email, ...info }
+      : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
   },
-  async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, joined: false })); },
+  async studentIds() { const s = load(); return (s.studentIds ?? []).map((email) => ({ email, code: '', name: '', ...(s.studentInfo ?? {})[email], joined: false })); },
+  // emails: "메일" 또는 { email, code, name }
   async studentIdsAdd(emails) {
     const s = load(), have = new Set(s.studentIds ?? []), staff = new Set((s.allowed ?? []).map((a) => a.email));
-    let added = 0, skipped = 0;
-    for (const e of emails) { if (staff.has(e)) skipped++; else if (!have.has(e)) { have.add(e); added++; } }
+    let added = 0, skipped = 0; s.studentInfo ??= {};
+    for (const x of emails) {
+      const e = typeof x === 'string' ? x : x.email;
+      if (staff.has(e)) { skipped++; continue; }
+      if (!have.has(e)) { have.add(e); added++; }
+      if (x.code && x.name) s.studentInfo[e] = { code: x.code, name: x.name };
+    }
     s.studentIds = [...have].sort(); save(s);
     return { added, skipped };
   },
@@ -104,15 +113,22 @@ const real = {
     const c = await client();
     const { data } = await c.auth.getSession();
     if (!data.session) return { kind: 'none' };
-    return rpc('sr_whoami');
+    try { return await rpc('sr_whoami'); }
+    catch (e) {
+      // 들어올 수 없는 계정(교육청 계정도 아니고 학생 명단에도 없음): 로그아웃시키고 까닭을 로그인 화면에 보여 준다
+      if (!/계정/.test(e.message)) throw e;
+      await c.auth.signOut();
+      return { kind: 'none', note: e.message };
+    }
   },
   async signIn(want) {
     localStorage.setItem(WANT, want);
     const c = await client();
-    // hd: 구글 로그인 창에 교육청 계정만 보이게 한다 (실제 검사는 서버가 한 번 더 한다)
+    // hd: 선생님 쪽은 구글 로그인 창에 교육청 계정만 보이게 한다. 학생은 학교에서 만들어 준 구글 아이디로도 들어오므로 가리지 않는다
+    //     (어느 쪽이든 실제 검사는 서버가 한다: 교육청 계정이거나 학생 명단에 있는 계정만 통과)
     const { error } = await c.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: location.origin + location.pathname, queryParams: { hd: ALLOWED_DOMAIN, prompt: 'select_account' } },
+      options: { redirectTo: location.origin + location.pathname, queryParams: want === 'student' ? { prompt: 'select_account' } : { hd: ALLOWED_DOMAIN, prompt: 'select_account' } },
     });
     if (error) throw new Error('구글 로그인 화면을 열지 못했어요. 잠시 뒤 다시 해 보세요');
   },

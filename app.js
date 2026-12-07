@@ -12,6 +12,7 @@ import { mountFiles } from './files.js';
 import { sure, tell } from './ask.js';
 import { mountAfter } from './after.js';
 import { mountAttend, mountAttendEntry } from './attend.js';
+import { mountGrades } from './grades.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -64,10 +65,11 @@ function loginView(me) {
   return frame(me,
     h('section', { class: 'hero' },
       h('h1', {}, '우리 학교 일을', h('br'), '한곳에서.'),
-      h('p', {}, `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다. 선생님인지 학생인지 먼저 골라 주세요.`)),
+      h('p', {}, `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다. 선생님인지 학생인지 먼저 골라 주세요.`),
+      me.note && h('p', { class: 'err', role: 'alert' }, me.note)),
     h('section', { class: 'choose' },
       choice('teacher', '선생님', '처음 로그인하면 이름과 담당을 적어 신청하고, 관리자가 승인한 뒤부터 쓸 수 있습니다.'),
-      choice('student', '학생', '처음 로그인하면 학번과 이름을 적고 바로 쓸 수 있습니다.')));
+      choice('student', '학생', '교육청 계정이나 학교에서 만들어 준 구글 아이디로 로그인합니다. 처음에 학번과 이름을 적으면 바로 쓸 수 있습니다.')));
 }
 
 // ── 처음 온 사람: 선생님 신청 / 학생 가입
@@ -169,15 +171,36 @@ function rosterPanel(list) {
 // ── 관리자: 학생 명단 (AIEP 아이디). 엑셀 파일을 올리면 파일 안의 아이디만 골라 넣는다
 // 명단이 있으면 명단의 아이디만 학생으로 가입할 수 있고, 그 아이디는 승인 없이 바로 들어온다
 let idsOpen = false;
-const ID_RE = new RegExp(`^[a-z0-9._+-]+@${ALLOWED_DOMAIN.replace(/\./g, '\\.')}$`);
-const pickIds = (cells) => [...new Set(cells.map((x) => String(x).trim().toLowerCase()).filter((x) => ID_RE.test(x)))];
+// 교육청 계정뿐 아니라 학교에서 만들어 준 구글 아이디(다른 메일 주소)도 넣을 수 있다
+const MAIL_RE = /^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+// 표의 줄들 → [{ email, code?, name? }]. 머리 줄에 "학번"과 "이름(성명)" 칸이 있으면 그 칸을 학번 · 이름으로 읽고, 없으면 메일만 고른다
+function pickIds(rows) {
+  const out = new Map(); let ci = -1, ni = -1;
+  for (const row of rows) {
+    const cells = row.map((x) => String(x ?? '').trim()), bare = cells.map((c) => c.replace(/\s/g, ''));
+    const nameAt = bare.findIndex((c) => c === '이름' || c === '성명');
+    if (bare.includes('학번') && nameAt >= 0) { ci = bare.indexOf('학번'); ni = nameAt; continue; }
+    const email = cells.map((c) => c.toLowerCase()).find((c) => MAIL_RE.test(c));
+    if (!email) continue;
+    const code = ci >= 0 ? cells[ci] : '', name = ni >= 0 ? cells[ni] : '';
+    out.set(email, /^\d{4,6}$/.test(code) && name ? { email, code, name } : { email });
+  }
+  return [...out.values()];
+}
+// 적는 칸: 한 줄에 "아이디(메일)" 또는 "아이디(메일), 학번, 이름". @ 가 없으면 교육청 계정으로 본다
+const typedIds = (text) => pickIds([['메일', '학번', '이름'], ...text.split(/\r?\n/).map((line) => {
+  const [id = '', code = '', name = ''] = line.split(/[,\t]/).map((x) => x.trim());
+  return [id && !id.includes('@') ? id + '@' + ALLOWED_DOMAIN : id, code, name];
+})]);
+const idText = (s) => (s.email.endsWith('@' + ALLOWED_DOMAIN) ? s.email.split('@')[0] : s.email) + (s.code ? ` · ${s.code} ${s.name}` : '');
 function studentPanel(list) {
   const err = h('p', { class: 'err', role: 'alert' }), joined = list.filter((s) => s.joined).length;
-  const box = h('textarea', { id: 'ids', rows: 3, placeholder: `전학 온 학생처럼 몇 명만 더할 때: 한 줄에 아이디 하나씩\nabc.kim12@${ALLOWED_DOMAIN}` });
+  const box = h('textarea', { id: 'ids', rows: 3, placeholder: `한 줄에 한 명: 아이디(메일), 학번, 이름\nabc.kim12@${ALLOWED_DOMAIN}\nhh2201@gmail.com, 2201, 홍길동` });
   const add = (btn, ids, from) => {
     err.textContent = '';
-    if (!ids.length) { err.textContent = `${from}에서 학생 아이디(@${ALLOWED_DOMAIN})를 찾지 못했어요.`; return; }
-    if (!sure(`학생 아이디 ${ids.length}개를 찾았어요. 학생 명단에 넣을까요?\n\n${ids.slice(0, 5).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`, () => add(btn, ids, from))) return;
+    if (!ids.length) { err.textContent = `${from}에서 학생 아이디(메일 주소)를 찾지 못했어요.`; return; }
+    const named = ids.filter((s) => s.code).length;
+    if (!sure(`학생 아이디 ${ids.length}개를 찾았어요${named ? ` (학번 · 이름까지 있는 학생 ${named}명)` : ''}. 학생 명단에 넣을까요?\n\n${ids.slice(0, 5).map(idText).join('\n')}${ids.length > 5 ? `\n… 외 ${ids.length - 5}개` : ''}`, () => add(btn, ids, from))) return;
     run(btn, async () => {
       const r = await api.studentIdsAdd(ids);
       tell(`${r.added}개를 새로 넣었어요.` + (ids.length - r.added - r.skipped ? ` ${ids.length - r.added - r.skipped}개는 이미 명단에 있었어요.` : '') + (r.skipped ? ` ${r.skipped}개는 선생님 계정이라 넣지 않았어요.` : ''));
@@ -188,18 +211,19 @@ function studentPanel(list) {
   file.onchange = async () => {
     const f = file.files[0]; file.value = '';
     if (!f) return;
-    try { add(pick, pickIds((await readTable(f)).flat()), '파일'); } catch (x) { err.textContent = x.message; }
+    try { add(pick, pickIds(await readTable(f)), '파일'); } catch (x) { err.textContent = x.message; }
   };
   return h('details', { class: 'panel fold', open: idsOpen, ontoggle: (e) => { idsOpen = e.target.open; } },
     h('summary', {}, `학생 명단 ${list.length}명`, h('span', {}, list.length ? `가입 ${joined}명 · 명단에 있는 아이디만 학생으로 들어옵니다` : '비어 있어서 지금은 교육청 계정이면 누구나 학생으로 가입할 수 있습니다')),
     h('div', { class: 'pad' },
-      h('p', { class: 'hint' }, 'AIEP에서 내려받은 학생 목록 엑셀을 그대로 올리면 아이디만 골라 넣습니다. 이름 · 학년 · 반은 저장하지 않습니다.'),
+      h('p', { class: 'hint' }, 'AIEP에서 내려받은 학생 목록 엑셀을 그대로 올리면 아이디만 골라 넣습니다. 학교에서 만들어 준 구글 아이디(다른 메일 주소)도 넣을 수 있고, 명단에 있는 아이디는 교육청 계정이 아니어도 학생으로 로그인됩니다.'),
+      h('p', { class: 'hint' }, '엑셀 첫 줄에 "학번"과 "이름" 칸이 있거나 아래 칸에 "아이디, 학번, 이름"으로 적으면 학번 · 이름까지 저장합니다. 그 학생은 처음 로그인할 때 아무것도 적지 않고 바로 들어옵니다.'),
       h('div', { class: 'acts' }, pick, file,
         list.length > 0 && h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`학생 명단 ${list.length}명을 모두 비울까요?\n이미 가입한 학생의 계정과 자료는 그대로 남습니다.\n비워 두면 교육청 계정이면 누구나 학생으로 가입할 수 있게 됩니다.`)) run(e.target, () => api.studentIdsClear(), err); } }, '명단 비우기')),
       box, err,
-      h('button', { class: 'btn small ghost', onclick: (e) => add(e.target, pickIds(box.value.split(/[\s,]+/).map((x) => (x && !x.includes('@') ? x + '@' + ALLOWED_DOMAIN : x))), '적은 내용') }, '적은 아이디 넣기')),
+      h('button', { class: 'btn small ghost', onclick: (e) => add(e.target, typedIds(box.value), '적은 내용') }, '적은 아이디 넣기')),
     h('div', { class: 'scroll' }, list.map((s) => h('div', { class: 'item' },
-      h('div', {}, h('b', {}, s.email.split('@')[0]), h('span', {}, s.joined ? '가입함' : '아직 로그인 안 함')),
+      h('div', {}, h('b', {}, idText(s)), h('span', {}, s.joined ? '가입함' : '아직 로그인 안 함')),
       h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${s.email} 을 학생 명단에서 뺄까요?\n이미 가입한 학생이면 계정은 그대로 남습니다.`)) run(e.target, () => api.studentIdsRemove(s.email)); } }, '빼기')))));
 }
 
@@ -286,6 +310,10 @@ async function draw() {
   }
   let me;
   try { me = await api.whoami(); } catch (e) { me = { kind: 'none' }; console.warn(e); }
+  // 방 주소(예: 성적 확인 QR)로 들어왔는데 아직 로그인 전이면, 로그인을 마친 뒤 그 방으로 바로 데려간다
+  const ready = me.kind === 'teacher' || me.kind === 'student', next = sessionStorage.getItem('sr_next');
+  if (me.kind === 'none' && /^#\/room\/\w+$/.test(location.hash)) sessionStorage.setItem('sr_next', location.hash);
+  else if (ready && next) { sessionStorage.removeItem('sr_next'); if (location.hash !== next) { location.hash = next; return; } }
   let view, room;
   if (me.kind === 'none') view = loginView(me);
   else if (me.kind === 'new') view = joinView(me);
@@ -295,7 +323,7 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter }[room?.id];
+  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountGrades }[room?.id];
   if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });

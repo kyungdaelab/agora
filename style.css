@@ -331,6 +331,49 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .sheet .sh-rate-class b { font-size: 14pt; } .sheet .sh-rate-class span { font-size: 10pt; margin-left: auto; }
 .sheet .sh-rate { width: 100%; } .sheet .sh-rate th { height: 9mm; font-weight: 700; background: #eee; } .sheet .sh-rate td { height: 7mm; }
 .sheet .sh-rate-note { margin: 4mm 0 0; font-size: 9.5pt; }
+/* 성적 확인 (grades.js): 성적표 한 장. 화면에서는 폭에 맞추고, 인쇄할 때는 A4 한 장 */
+.dy .gr-item { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.dy .gr-file { cursor: pointer; }
+.dy .gr-scroll { overflow-x: auto; }
+.dy .gr-acts { white-space: nowrap; } .dy .gr-acts .link { margin-right: 10px; }
+.dy .gr-pad canvas { display: block; width: 100%; max-width: 600px; aspect-ratio: 2 / 1; margin: 10px 0; background: #fff; border: 2px dashed var(--accent); border-radius: 12px; touch-action: none; cursor: crosshair; }
+.sheet.gr-sheet { width: auto; max-width: 190mm; min-height: 0; padding: 5mm 6mm; font-size: 9.5pt; line-height: 1.35; }
+.gr-sheet .gr-title { text-align: center; font-size: 16pt; margin: 0 0 1mm; }
+.gr-sheet .gr-sub { text-align: center; margin: 0 0 3mm; color: #333; }
+.gr-sheet table { width: 100%; margin-bottom: 3mm; }
+.gr-sheet th, .gr-sheet td { padding: 1.1mm 2mm; vertical-align: middle; }
+.gr-sheet th { background: #e8eef5; font-weight: 700; color: #000; font-size: inherit; white-space: normal; }
+.gr-sheet .gr-info th { width: 16%; } .gr-sheet .gr-info td { width: 34%; }
+.gr-sheet .gr-score td:nth-child(5) { text-align: left; }
+.gr-sheet .gr-score tr.sum td { font-weight: 700; background: #f3f3f3; }
+.gr-sheet .gr-box { border: 1px solid #000; margin-bottom: 3mm; break-inside: avoid; }
+.gr-sheet .gr-box h3 { margin: 0; padding: 1.4mm 2mm; background: #e8eef5; border-bottom: 1px solid #000; font-size: 10.5pt; }
+.gr-sheet .gr-box p { margin: 0; padding: 2mm; white-space: pre-wrap; }
+.gr-sheet .gr-note { margin: 0 0 3mm; font-size: 9pt; color: #333; white-space: pre-wrap; }
+.gr-sheet .gr-sigarea { height: 18mm; display: flex; align-items: center; padding: 0 3mm; }
+.gr-sheet .gr-sig { height: 17mm; max-width: 100%; object-fit: contain; }
+.gr-sheet .gr-foot { text-align: center; margin: 2mm 0 0; font-size: 9pt; color: #333; }
+@media screen and (max-width: 640px) {
+  .sheet.gr-sheet { padding: 14px 12px; font-size: 14px; }
+  .gr-sheet .gr-title { font-size: 19px; }
+  .gr-sheet .gr-score thead { display: none; }
+  .gr-sheet .gr-score, .gr-sheet .gr-score tbody { display: block; }
+  .gr-sheet .gr-score tr { display: block; border: 1px solid #000; margin-bottom: 8px; }
+  .gr-sheet .gr-score td { display: flex; gap: 8px; border: 0; border-bottom: 1px solid #ddd; text-align: left; padding: 6px 8px; }
+  .gr-sheet .gr-score td:last-child { border-bottom: 0; }
+  .gr-sheet .gr-score td::before { content: attr(data-l); flex: none; width: 5.5em; font-weight: 700; color: #333; }
+  .gr-sheet .gr-info th { width: 22%; } .gr-sheet .gr-info td { width: 28%; }
+}
+/* 학생 화면: 남은 시간 줄, 화면을 찍어도 누구 것인지 남는 물결 글자(인쇄 · PDF 에는 나오지 않는다) */
+.dy .gr-timer { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 8px 12px; background: #fff7dc; border: 1px solid #ecd9a0; border-radius: 10px; font-size: 14px; }
+.dy .gr-warn { background: #fbeeea; }
+.dy .gr-labels .row2 { margin-bottom: 6px; } .dy .gr-labels label { margin-top: 0; }
+.dy .gr-events summary { cursor: pointer; font-weight: 600; } .dy .gr-logn { margin: 10px 0 0; font-size: 13px; }
+.dy .gr-qr { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; } .dy .gr-qr canvas { width: 150px; height: auto; border: 1px solid var(--line); border-radius: 8px; } .dy .gr-qr > div { flex: 1; min-width: 220px; }
+.gr-guard { position: relative; overflow: hidden; }
+.gr-guard .gr-sheet { user-select: none; -webkit-user-select: none; }
+.gr-mark { position: absolute; inset: -20% -30%; display: flex; flex-wrap: wrap; gap: 70px 40px; align-content: space-around; justify-content: space-around; transform: rotate(-24deg); pointer-events: none; opacity: .12; font-weight: 700; font-size: 15px; color: #000; white-space: nowrap; }
+@media print { .sheet.gr-sheet { width: 190mm; max-width: none; padding: 0; } }
 @page { size: A4 portrait; margin: 10mm; }
 @media print {
   body * { visibility: hidden !important; }
