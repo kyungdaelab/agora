@@ -17,6 +17,7 @@ import { mountGuest } from './guest.js';
 import { mountLetters } from './letters.js';
 import { mountNotice } from './notice.js';
 import { newsFor, markSeen } from './news.js';
+import { makeBackup, saveBlob } from './backup.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -305,6 +306,31 @@ function staffPanel(list, me) {
     }));
 }
 
+// ── 관리자: 자료 백업. 서버 자료를 zip 파일 하나로 내려받는다 (db/0029_backup.sql)
+let backupOpen = false, backupFiles = false, backupNote = '';
+function backupPanel() {
+  const note = h('p', { class: 'hint backup-note', role: 'status' }, backupNote);
+  const go = async (btn) => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await makeBackup(backupFiles, (text) => { note.textContent = text; });
+      saveBlob(r.blob, r.name);
+      backupNote = `${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 에 받았습니다 · 표 ${r.tables}개 ${r.rows}줄` + (backupFiles ? ` · 첨부 파일 ${r.files}개` : '') + (r.failed ? ` · 받지 못한 파일 ${r.failed}개(zip 안의 읽어보세요.txt 참고)` : '') + ` · ${r.name}`;
+    } catch (e) { backupNote = ''; tell(e?.message || String(e)); }
+    finally { btn.disabled = false; note.textContent = backupNote; }
+  };
+  return h('details', { class: 'panel fold', open: backupOpen, ontoggle: (e) => { backupOpen = e.target.open; } },
+    h('summary', {}, '자료 백업', h('span', {}, '서버에 쌓인 자료를 파일 하나로 내려받습니다')),
+    h('div', { class: 'pad' },
+      h('p', { class: 'hint' }, '선생님 · 학생 명단, 성적확인서와 서명, 가정통신문, 알림판, 동아리, 주간업무계획 등 서버의 모든 표를 zip 파일 하나로 받습니다. 받은 파일은 학교 드라이브의 접근이 제한된 폴더에 보관해 주세요. 학기 말이나 한 달에 한 번쯤 받아 두면 좋습니다.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: backupFiles, onchange: (e) => { backupFiles = e.target.checked; } }), ' 첨부 파일도 함께 (올린 PDF · 사진 · 이수증 등. 오래 걸릴 수 있습니다)'),
+      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: (e) => {
+        if (sure('학생 이름 · 성적 · 서명이 들어 있는 파일이 이 기기에 저장됩니다.\n공용 컴퓨터라면 받지 마세요. 계속할까요?')) go(e.currentTarget);
+      } }, '전체 백업 내려받기')),
+      note));
+}
+
 // ── 첫 화면: 방 카드
 const canEnter = (room, me) => room.who === 'all' || me.kind === 'teacher';
 const AIEP_URL = 'https://ai.jbedu.kr/';
@@ -349,6 +375,7 @@ async function homeView(me) {
     admin && rosterPanel(await api.allowedList()),
     staff && staffPanel(staff, me),
     ids && studentPanel(ids, idGroups),
+    admin && backupPanel(),
     h('div', { class: 'section roomsbar' }, h('span', {}, ordering ? '방 순서 · 중요 표시 바꾸기 — 바꾼 뒤 저장해 주세요' : '방'),
       admin && (ordering
         ? h('span', { class: 'acts' },

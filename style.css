@@ -519,6 +519,9 @@ section.hero { position: relative; }
 .hero .aiep:focus-visible { outline: 3px solid #9cc7b8; outline-offset: 3px; }
 .aiep-sub { font-size: 13px; opacity: .85; }
 .aiep-main { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+.fold .pad label.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 14px; font-weight: 400; cursor: pointer; }
+.fold .pad label.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.fold .backup-note { min-height: 1.4em; margin: 0; word-break: break-all; }
 .roomsbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .roomsbar .acts { display: flex; gap: 8px; }
 .room.hot { background: #e9f3ee; border-color: #1f5c4a; box-shadow: 0 0 0 1px #1f5c4a inset; }
