@@ -432,15 +432,18 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .dy .nb-pick { display: inline-flex; align-items: center; margin: 0; cursor: pointer; } .dy .nb-picked { margin-top: 6px; }
 
 /* 첫 화면의 새 소식 */
-.news { margin: 0 0 28px; padding: 16px 18px; background: #fff8e6; border: 1px solid #ecd9a3; border-radius: 18px; display: grid; gap: 8px; }
-.news-head { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
-.news-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; }
-.news-item:hover { border-color: #c9a94f; }
-.news-ico { font-size: 22px; }
-.news-txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.news-txt small, .news-txt span { color: var(--sub); font-size: 13px; }
-.news-txt b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.news-new { font-size: 11px; font-weight: 800; color: #fff; background: #d9534f; border-radius: 99px; padding: 2px 8px; }
+.news { margin: 0 0 28px; padding: 8px 16px; background: #fff8e6; border: 1px solid #ecd9a3; border-radius: 14px; display: grid; }
+.news-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; padding: 4px 0; }
+.news-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid #f0e3bd; color: inherit; text-decoration: none; min-width: 0; }
+.news-item:hover b { text-decoration: underline; }
+.news-item.more { display: none; }
+.news.open .news-item.more { display: flex; }
+.news-ico { font-size: 16px; }
+.news-item small, .news-sub { color: var(--sub); font-size: 13px; white-space: nowrap; flex: none; }
+.news-item b { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.news-more { justify-self: start; padding: 6px 0 4px; font-size: 13px; border-top: 1px solid #f0e3bd; width: 100%; text-align: left; }
+.news-new { font-size: 10px; font-weight: 800; color: #fff; background: #d9534f; border-radius: 99px; padding: 1px 7px; flex: none; }
+@media (max-width: 640px) { .news-sub { display: none; } }
 .nb-link { text-decoration: none; }
 .nb-post.nb-hit { outline: 3px solid #e3b341; outline-offset: 2px; }
 /* 확인 · 서명 방의 탭 */
@@ -509,11 +512,17 @@ body.kiosk header, body.kiosk .back, body.kiosk .roomhead, body.kiosk .sg-tabs, 
 @media (max-width: 640px) { .install.on-phone b { white-space: nowrap; font-size: 14px; } .install.on-phone { gap: 8px; padding: 10px 12px; } .install.on-phone img { width: 32px; height: 32px; } .install.on-phone .btn { padding-left: 10px; padding-right: 10px; font-size: 13px; } }
 /* 첫 화면: AIEP 바로가기, 방 순서 · 중요 표시 */
 section.hero { position: relative; }
-.hero .aiep { position: absolute; right: 0; bottom: 40px; text-decoration: none; }
+.hero .aiep { position: absolute; right: 0; bottom: 36px; text-decoration: none; display: inline-flex; flex-direction: column; gap: 2px;
+  padding: 14px 26px 16px; border-radius: 16px; background: var(--accent); color: #fff;
+  box-shadow: 0 6px 18px rgba(29, 92, 72, .28); transition: transform .15s, box-shadow .15s, background .15s; }
+.hero .aiep:hover { background: #164a3a; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(29, 92, 72, .34); }
+.hero .aiep:focus-visible { outline: 3px solid #9cc7b8; outline-offset: 3px; }
+.aiep-sub { font-size: 13px; opacity: .85; }
+.aiep-main { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
 .roomsbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .roomsbar .acts { display: flex; gap: 8px; }
 .room.hot { background: #e9f3ee; border-color: #1f5c4a; box-shadow: 0 0 0 1px #1f5c4a inset; }
 .tag.hot { background: #1f5c4a; color: #fff; }
 .room.moving { border-style: dashed; min-height: 0; }
 .room.moving .foot { margin-top: 10px; flex-wrap: wrap; }
-@media (max-width: 640px) { .hero .aiep { position: static; display: inline-flex; margin-top: 16px; } }
+@media (max-width: 640px) { .hero .aiep { position: static; display: flex; margin-top: 18px; text-align: center; align-items: center; } }
