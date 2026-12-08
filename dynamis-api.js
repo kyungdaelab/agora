@@ -55,7 +55,7 @@ const stamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-$
 const now = () => { const d = new Date(); return `${stamp(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fail = (m) => { throw new Error(m); };
 
-// 학번에서 학년 · 반을 읽는다 (예: 20315 → 2학년 3반 15번)
+// 학번에서 학년 · 반을 읽는다 (예: 2315 → 2학년 3반 15번. 회현중은 학년 1자리 + 반 1자리 + 번호 2자리)
 const fromCode = (code = '') => ({ grade: code.charAt(0) + '학년', cls: String(Number(code.slice(1, -2)) || 1) });
 // 연습 모드에서 지금 사람: 학생 / 관리자(=코디네이터) / 그 밖의 선생님
 function who(me) {

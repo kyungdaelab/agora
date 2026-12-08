@@ -101,7 +101,7 @@ function loginView(me) {
 // ── 처음 온 사람: 선생님 신청 / 학생 가입
 function joinView(me) {
   const teacher = wanted() === 'teacher';
-  const a = h('input', { id: 'a', autocomplete: 'off', inputMode: teacher ? 'text' : 'numeric', placeholder: teacher ? '예: 홍길동' : '예: 20315' });
+  const a = h('input', { id: 'a', autocomplete: 'off', inputMode: teacher ? 'text' : 'numeric', placeholder: teacher ? '예: 홍길동' : '예: 1101' });
   const b = h('input', { id: 'b', autocomplete: 'off', placeholder: teacher ? '예: 미술, 2학년 3반 담임' : '예: 홍길동' });
   const err = h('p', { class: 'err', role: 'alert' });
   // 학생 명단 때문에 이쪽으로는 들어올 수 없는 계정: 적는 칸 대신 까닭을 알려 준다
@@ -116,7 +116,7 @@ function joinView(me) {
     e.preventDefault();
     const x = a.value.trim(), y = b.value.trim();
     if (!x || !y) { err.textContent = '두 칸을 모두 적어 주세요.'; return; }
-    if (!teacher && !/^\d{4,6}$/.test(x)) { err.textContent = '학번은 숫자로 적어 주세요. (예: 20315)'; return; }
+    if (!teacher && !/^\d{4,6}$/.test(x)) { err.textContent = '학번은 숫자로 적어 주세요. (예: 1학년 1반 1번 → 1101)'; return; }
     run(e.submitter, () => (teacher ? api.applyTeacher(x, y) : api.signupStudent(x, y)), err);
   };
   return frame(me,

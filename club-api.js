@@ -10,7 +10,7 @@ const fail = (m) => { throw new Error(m); };
 
 function seed() {
   const club = (id, name, intro, teacher, n, kind = 'existing') => ({ id, name, intro, teacher, kind, status: 'open', min: 7, max: 20, creator: '', by: null,
-    members: Array.from({ length: n }, (_, i) => ({ sid: id + '-' + i, name: '학생' + (i + 1), code: String(10101 + i * 111) })) });
+    members: Array.from({ length: n }, (_, i) => ({ sid: id + '-' + i, name: '학생' + (i + 1), code: `${1 + Math.floor(i / 8) % 3}${i % 8 + 1}${String(i % 30 + 1).padStart(2, '0')}` })) });
   return {
     // 연습용: 만드는 기간과 신청 기간이 모두 오늘을 포함하게 잡아 둔다
     settings: { title: '2027학년도 창체동아리', createFrom: day(-2), createTo: day(3), applyFrom: day(-1), applyTo: day(5), min: 7, max: 20 },
