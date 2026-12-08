@@ -505,4 +505,4 @@ body.kiosk header, body.kiosk .back, body.kiosk .roomhead, body.kiosk .sg-tabs, 
 .install.slim img { width: 36px; height: 36px; }
 .install.slim div { min-width: 0; font-size: 14px; }
 .install.slim .btn { white-space: nowrap; }
-@media (max-width: 860px) { .login { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0 48px; } .login .hero { padding: 0; } .login-side { max-width: 520px; width: 100%; } }
+@media (max-width: 860px) { .login { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0 48px; } .login .hero { padding: 0; } .login-side { max-width: 520px; width: 100%; } }.install.on-phone, .install.on-pc { max-width: none; }

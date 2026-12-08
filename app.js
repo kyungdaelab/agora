@@ -77,30 +77,25 @@ async function install() {
 }
 const installBox = (where = '') => !installed() && h('section', { class: 'install ' + where },
   h('img', { src: 'icon-192.png', alt: '', width: 48, height: 48 }),
-  h('div', {}, h('b', {}, where === 'slim' ? '바탕화면 · 홈 화면에 바로가기' : '바탕화면 · 휴대전화에 아이콘 만들기'), h('p', {}, '앱처럼 아이콘을 눌러 회현 아고라를 바로 열 수 있습니다.')),
+  h('div', {}, h('b', {}, where === 'on-phone' ? '홈 화면에 바로가기' : '바탕화면 · 휴대전화에 아이콘 만들기'), h('p', {}, '앱처럼 아이콘을 눌러 회현 아고라를 바로 열 수 있습니다.')),
   h('button', { class: 'btn ghost small', onclick: install }, '📲 아이콘 만들기'));
 
 // ── 로그인 전: 선생님 / 학생 고르기
-//   학생 로그인이 기본 화면이고, 선생님은 오른쪽 위의 작은 버튼으로 넘어간다
-//   지난번에 선생님으로 로그인한 기기에서는 선생님 화면이 먼저 나온다 (매번 한 번 더 누르지 않게)
-let loginWho = null;
+//   학생 칸이 먼저(왼쪽 · 휴대전화에서는 위), 선생님 칸이 그다음
 function loginView(me) {
-  const who = loginWho ?? (localStorage.getItem('sr_want') === 'teacher' ? 'teacher' : 'student'), teacher = who === 'teacher';
-  const swap = h('button', { class: 'btn ghost small', onclick: () => { loginWho = teacher ? 'student' : 'teacher'; draw(); } }, teacher ? '학생 로그인 →' : '선생님 로그인 →');
-  // 컴퓨터: 왼쪽에 소개 글, 오른쪽에 로그인 칸과 아이콘 만들기를 같은 너비로 쌓는다. 휴대전화: 위에서 아래로 한 줄
-  return frame({ ...me, right: swap },
-    h('section', { class: 'login' },
-      h('div', { class: 'hero' },
-        h('p', { class: 'date' }, teacher ? '선생님' : '학생'),
-        h('h1', {}, '우리 학교 일을', h('br'), '한곳에서.'),
-        h('p', {}, teacher ? `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다.` : '학교에서 만들어 준 구글 아이디나 교육청 계정으로 로그인합니다.'),
-        me.note && h('p', { class: 'err', role: 'alert' }, me.note)),
-      h('div', { class: 'login-side' },
-        h('div', { class: 'choice' },
-          h('h2', {}, teacher ? '선생님 로그인' : '학생 로그인'),
-          h('p', {}, teacher ? '처음 로그인하면 이름과 담당을 적어 신청하고, 관리자가 승인한 뒤부터 쓸 수 있습니다.' : '처음에 학번과 이름을 적으면 바로 쓸 수 있습니다. 알림판, 성적 확인 · 서명, 동아리 신청을 여기서 합니다.'),
-          h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.signIn(who)) }, '구글 계정으로 로그인')),
-        installBox('slim'))));
+  const choice = (want, title, text) => h('div', { class: 'choice' },
+    h('h2', {}, title), h('p', {}, text),
+    h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.signIn(want)) }, '구글 계정으로 로그인'));
+  return frame(me,
+    h('section', { class: 'hero' },
+      h('h1', {}, '우리 학교 일을', h('br'), '한곳에서.'),
+      h('p', {}, '학생인지 선생님인지 먼저 골라 로그인해 주세요.'),
+      me.note && h('p', { class: 'err', role: 'alert' }, me.note)),
+    installBox('on-phone'),   // 휴대전화에서는 로그인 칸 위에 얇게 보여 한 화면에 들어오게 한다
+    h('section', { class: 'choose' },
+      choice('student', '학생', '학교에서 만들어 준 구글 아이디나 교육청 계정으로 로그인합니다. 처음에 학번과 이름을 적으면 바로 쓸 수 있습니다.'),
+      choice('teacher', '선생님', `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다. 처음 로그인하면 이름과 담당을 적어 신청하고, 관리자가 승인한 뒤부터 쓸 수 있습니다.`)),
+    installBox('on-pc'));
 }
 // ── 처음 온 사람: 선생님 신청 / 학생 가입
 function joinView(me) {
