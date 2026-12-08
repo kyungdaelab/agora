@@ -507,3 +507,13 @@ body.kiosk header, body.kiosk .back, body.kiosk .roomhead, body.kiosk .sg-tabs, 
 .install.slim .btn { white-space: nowrap; }
 @media (max-width: 860px) { .login { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0 48px; } .login .hero { padding: 0; } .login-side { max-width: 520px; width: 100%; } }.install.on-phone, .install.on-pc { max-width: none; }
 @media (max-width: 640px) { .install.on-phone b { white-space: nowrap; font-size: 14px; } .install.on-phone { gap: 8px; padding: 10px 12px; } .install.on-phone img { width: 32px; height: 32px; } .install.on-phone .btn { padding-left: 10px; padding-right: 10px; font-size: 13px; } }
+/* 첫 화면: AIEP 바로가기, 방 순서 · 중요 표시 */
+section.hero { position: relative; }
+.hero .aiep { position: absolute; right: 0; bottom: 40px; text-decoration: none; }
+.roomsbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.roomsbar .acts { display: flex; gap: 8px; }
+.room.hot { background: #e9f3ee; border-color: #1f5c4a; box-shadow: 0 0 0 1px #1f5c4a inset; }
+.tag.hot { background: #1f5c4a; color: #fff; }
+.room.moving { border-style: dashed; min-height: 0; }
+.room.moving .foot { margin-top: 10px; flex-wrap: wrap; }
+@media (max-width: 640px) { .hero .aiep { position: static; display: inline-flex; margin-top: 16px; } }

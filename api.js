@@ -52,6 +52,8 @@ const demo = {
   async studentIds() { const s = load(), gs = demoGroups(s); return (s.studentIds ?? []).map((email) => ({ email, code: '', name: '', ...(s.studentInfo ?? {})[email], joined: false,
     grp: (s.studentGrp ?? {})[email] ?? gs.find((g) => g.domain && email.endsWith('@' + g.domain))?.name ?? '' })); },
   async studentGroups() { return demoGroups(load()); },
+  async roomOrder() { return load().roomSet ?? {}; },
+  async roomOrderSet(p) { const s = load(); s.roomSet = p; save(s); },
   async studentGroupAdd(name, domain) {
     const s = load(), gs = demoGroups(s); name = name.trim(); domain = domain.trim().toLowerCase().replace(/^@/, '');
     if (!name || name.length > 30) throw new Error('분류 이름을 1 ~ 30자로 적어 주세요');
@@ -165,6 +167,9 @@ const real = {
   studentIds: () => rpc('sr_student_ids_list'),
   // 분류(grp)는 db/0022_id_groups.sql 을 실행한 뒤에 쓴다. 그 전에는 studentGroups 가 실패하고, 화면은 분류 없이 예전처럼 동작한다
   studentGroups: () => rpc('sr_id_groups_list'),
+  // 첫 화면의 방 순서 (db/0028_room_order.sql). 실행 전에는 실패하고, 화면은 기본 순서로 보여 준다
+  roomOrder: () => rpc('sr_room_order'),
+  roomOrderSet: (p) => rpc('sr_room_order_set', { p }),
   studentGroupAdd: (name, domain) => rpc('sr_id_group_add', { p_name: name, p_domain: domain }),
   studentGroupRemove: (name) => rpc('sr_id_group_remove', { p_name: name }),
   studentIdsAdd: (emails, grp) => (grp ? rpc('sr_ids_add', { p_emails: emails, p_grp: grp }) : rpc('sr_student_ids_add', { p_emails: emails })),

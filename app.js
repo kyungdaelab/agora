@@ -307,6 +307,8 @@ function staffPanel(list, me) {
 
 // ── 첫 화면: 방 카드
 const canEnter = (room, me) => room.who === 'all' || me.kind === 'teacher';
+const AIEP_URL = 'https://ai.jbedu.kr/';
+let ordering = null;   // 관리자가 방 순서 · 중요 표시를 바꾸는 중이면 { order: [방 id], hot: [중요한 방 id] }
 async function homeView(me) {
   const admin = me.kind === 'teacher' && me.role === 'admin';
   const waiting = admin ? await api.pendingTeachers() : [];
@@ -317,11 +319,17 @@ async function homeView(me) {
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   // 새 소식: 새로 올라온 알림 · 서명할 성적확인서. 누르면 그 방으로 가고 사라진다 (7일이 지나도 사라진다)
   const news = await newsFor(me).catch(() => []);
+  // 방 순서와 중요 표시: 관리자가 정해 둔 대로. 순서에 없는 방은 기본 순서로 뒤에 붙는다
+  const set = await api.roomOrder().catch(() => ({})), saved = Array.isArray(set?.order) ? set.order : [], hot = Array.isArray(set?.hot) ? set.hot : [];
+  const sorted = (list) => { const rank = (r) => { const i = list.indexOf(r.id); return i < 0 ? 1000 + ROOMS.indexOf(r) : i; }; return [...ROOMS].sort((a, b) => rank(a) - rank(b)); };
+  const move = (id, by) => { const o = ordering.order, i = o.indexOf(id), j = i + by; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; draw(); };
+  const mark = (id) => { ordering.hot = ordering.hot.includes(id) ? ordering.hot.filter((x) => x !== id) : [...ordering.hot, id]; draw(); };
   const seeNews = (x) => { markSeen(me, [x.id]); if (x.post) sessionStorage.setItem('nb_jump', x.post); if (x.tab) sessionStorage.setItem('sg_tab', x.tab); };
   return frame(me,
     h('section', { class: 'hero' },
       h('p', { class: 'date' }, today),
-      h('h1', {}, me.name ? `${me.name}${me.kind === 'student' ? '' : ' 선생님'},` : '안녕하세요,', h('br'), '어디로 갈까요?')),
+      h('h1', {}, me.name ? `${me.name}${me.kind === 'student' ? '' : ' 선생님'},` : '안녕하세요,', h('br'), '어디로 갈까요?'),
+      h('a', { class: 'btn ghost aiep', href: AIEP_URL, target: '_blank', rel: 'noopener' }, 'AIEP 열기 ↗')),
     news.length > 0 && h('section', { class: 'news', 'aria-label': '새 소식' },
       h('div', { class: 'news-head' }, h('b', {}, `🔔 새 소식 ${news.length}건`),
         h('button', { class: 'link', onclick: () => { markSeen(me, news.map((x) => x.id)); document.querySelector('.news')?.remove(); } }, '모두 확인')),
@@ -338,13 +346,27 @@ async function homeView(me) {
     admin && rosterPanel(await api.allowedList()),
     staff && staffPanel(staff, me),
     ids && studentPanel(ids, idGroups),
-    h('p', { class: 'section' }, '방'),
-    h('section', { class: 'rooms' }, ROOMS.filter((r) => canEnter(r, me)).map((r) => h('a', { class: 'room', href: '#/room/' + r.id },
-      h('h3', {}, r.name, r.sub && h('small', {}, r.sub)),
-      h('p', {}, r.desc),
-      h('div', { class: 'foot' },
-        h('span', { class: 'tag gray' }, r.tag ?? { link: '기존 사이트로 연결', soon: '준비 중', app: '사용 가능' }[r.state]),
-        me.kind === 'teacher' && r.who === 'all' && h('span', { class: 'tag gray' }, '학생도 사용'))))),
+    h('div', { class: 'section roomsbar' }, h('span', {}, ordering ? '방 순서 · 중요 표시 바꾸기 — 바꾼 뒤 저장해 주세요' : '방'),
+      admin && (ordering
+        ? h('span', { class: 'acts' },
+            h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await api.roomOrderSet(ordering); ordering = null; }) }, '저장'),
+            h('button', { class: 'btn small ghost', onclick: () => { ordering = null; draw(); } }, '취소'))
+        : h('button', { class: 'link', onclick: () => { ordering = { order: sorted(saved).map((r) => r.id), hot: [...hot] }; draw(); } }, '방 순서 · 중요 표시 바꾸기'))),
+    ordering
+      ? h('section', { class: 'rooms' }, sorted(ordering.order).map((r, i) => h('div', { class: 'room moving' + (ordering.hot.includes(r.id) ? ' hot' : '') },
+          h('h3', {}, `${i + 1}. ${r.name}`, r.sub && h('small', {}, r.sub)),
+          h('p', {}, r.who === 'all' ? '선생님 · 학생' : '선생님만'),
+          h('div', { class: 'foot' },
+            h('button', { class: 'btn small ghost', disabled: i === 0, 'aria-label': `${r.name} 앞으로`, onclick: () => move(r.id, -1) }, '← 앞'),
+            h('button', { class: 'btn small ghost', disabled: i === ROOMS.length - 1, 'aria-label': `${r.name} 뒤로`, onclick: () => move(r.id, 1) }, '뒤 →'),
+            h('button', { class: 'btn small ' + (ordering.hot.includes(r.id) ? '' : 'ghost'), onclick: () => mark(r.id) }, ordering.hot.includes(r.id) ? '⭐ 중요' : '☆ 중요 표시')))))
+      : h('section', { class: 'rooms' }, sorted(saved).filter((r) => canEnter(r, me)).map((r) => h('a', { class: 'room' + (hot.includes(r.id) ? ' hot' : ''), href: '#/room/' + r.id },
+          h('h3', {}, r.name, r.sub && h('small', {}, r.sub)),
+          h('p', {}, r.desc),
+          h('div', { class: 'foot' },
+            hot.includes(r.id) && h('span', { class: 'tag hot' }, '⭐ 중요'),
+            h('span', { class: 'tag gray' }, r.tag ?? { link: '기존 사이트로 연결', soon: '준비 중', app: '사용 가능' }[r.state]),
+            me.kind === 'teacher' && r.who === 'all' && h('span', { class: 'tag gray' }, '학생도 사용'))))),
     installBox());
 }
 
