@@ -139,7 +139,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dy .chk { display: flex; flex-wrap: wrap; gap: 8px; }
 .dy .chk.gap { margin-top: 12px; }
 .dy .chk label { font-weight: 400; display: flex; gap: 8px; align-items: center; margin: 0; background: #f3f1ec; border-radius: 8px; padding: 9px 12px; font-size: 14px; }
-.dy-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.dy-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
 .dy details { margin-top: 10px; }
 .dy details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .dy details p { margin: 8px 0; white-space: pre-wrap; }
@@ -333,7 +333,7 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .sheet .sh-rate-note { margin: 4mm 0 0; font-size: 9.5pt; }
 /* 성적 확인 (grades.js): 성적표 한 장. 화면에서는 폭에 맞추고, 인쇄할 때는 A4 한 장 */
 .dy .gr-item { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-.dy .gr-file { cursor: pointer; }
+.dy .gr-file, .dy .dy-row > label.btn { cursor: pointer; margin: 0; }   /* 파일 고르기 버튼(label)에 글자 칸용 여백이 붙어 옆 버튼이 늘어나던 것을 막는다 */
 .dy .gr-scroll { overflow-x: auto; }
 .dy .gr-acts { white-space: nowrap; } .dy .gr-acts .link { margin-right: 10px; }
 .dy .gr-pad canvas { display: block; width: 100%; max-width: 600px; aspect-ratio: 2 / 1; margin: 10px 0; background: #fff; border: 2px dashed var(--accent); border-radius: 12px; touch-action: none; cursor: crosshair; }
@@ -346,6 +346,12 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .gr-sheet .gr-info th { width: 16%; } .gr-sheet .gr-info td { width: 34%; }
 .gr-sheet .gr-score td:nth-child(5) { text-align: left; }
 .gr-sheet .gr-score tr.sum td { font-weight: 700; background: #f3f3f3; }
+.gr-sheet .gr-part { margin: 4mm 0 1.5mm; font-size: 11pt; }
+.gr-sheet .gr-part + .gr-box, .gr-sheet .gr-score + .gr-note, .gr-sheet .gr-ib + .gr-note { margin-top: -1.5mm; }
+.gr-sheet .gr-kr .gr-in { display: none; }
+.gr-sheet .gr-ib th { width: 24%; } .gr-sheet .gr-ib td { text-align: center; }
+.gr-sheet .gr-ib tr:first-child td { font-weight: 700; background: #f3f6fa; }
+.gr-sheet .gr-ib tr.sum td, .gr-sheet .gr-ib tr.sum th { font-weight: 700; background: #f3f3f3; }
 .gr-sheet .gr-box { border: 1px solid #000; margin-bottom: 3mm; break-inside: avoid; }
 .gr-sheet .gr-box h3 { margin: 0; padding: 1.4mm 2mm; background: #e8eef5; border-bottom: 1px solid #000; font-size: 10.5pt; }
 .gr-sheet .gr-box p { margin: 0; padding: 2mm; white-space: pre-wrap; }
@@ -362,7 +368,26 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
   .gr-sheet .gr-score td { display: flex; gap: 8px; border: 0; border-bottom: 1px solid #ddd; text-align: left; padding: 6px 8px; }
   .gr-sheet .gr-score td:last-child { border-bottom: 0; }
   .gr-sheet .gr-score td::before { content: attr(data-l); flex: none; width: 5.5em; font-weight: 700; color: #333; }
+  /* PDF 에서 읽은 성적표: 카드로 풀지 않고 좁은 표 그대로 (영역 + 평가 내용은 한 칸에, 배점 · 받은 점수) */
+  .gr-sheet .gr-score.gr-kr { display: table; table-layout: fixed; }
+  .gr-sheet .gr-kr thead { display: table-header-group; } .gr-sheet .gr-kr tbody { display: table-row-group; }
+  .gr-sheet .gr-kr tr { display: table-row; border: 0; margin: 0; }
+  .gr-sheet .gr-kr th, .gr-sheet .gr-kr td { display: table-cell; border: 1px solid #000; padding: 6px 6px; text-align: center; }
+  .gr-sheet .gr-kr td:last-child { border-bottom: 1px solid #000; }
+  .gr-sheet .gr-kr td::before { content: none; }
+  .gr-sheet .gr-kr th:nth-child(2), .gr-sheet .gr-kr td:nth-child(2) { display: none; }
+  .gr-sheet .gr-kr th:nth-child(3), .gr-sheet .gr-kr th:nth-child(4) { width: 19%; }
+  .gr-sheet .gr-kr td:first-child { text-align: left; font-weight: 700; }
+  .gr-sheet .gr-kr td:nth-child(4) { font-weight: 700; font-size: 16px; }
+  .gr-sheet .gr-kr .gr-in { display: block; font-weight: 400; font-size: 12px; color: #555; margin-top: 2px; }
+  .gr-sheet .gr-ib { table-layout: fixed; }
+  .gr-sheet .gr-ib th { width: 21%; padding: 6px 2px; font-size: 12px; }
+  .gr-sheet .gr-ib td { padding: 6px 2px; font-size: 13px; word-break: keep-all; }
+  .gr-sheet .gr-ib tr:nth-child(n+2) td { font-size: 16px; font-weight: 700; }
+  .gr-sheet .gr-part { margin: 16px 0 6px; font-size: 16px; }
+  .gr-sheet .gr-note { font-size: 12px; }
   .gr-sheet .gr-info th { width: 22%; } .gr-sheet .gr-info td { width: 28%; }
+  .dy .gr-item { flex-wrap: wrap; } .dy .gr-item > .btn { width: 100%; min-height: 48px; font-size: 15px; }
 }
 /* 학생 화면: 남은 시간 줄, 화면을 찍어도 누구 것인지 남는 물결 글자(인쇄 · PDF 에는 나오지 않는다) */
 .dy .gr-timer { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 8px 12px; background: #fff7dc; border: 1px solid #ecd9a0; border-radius: 10px; font-size: 14px; }

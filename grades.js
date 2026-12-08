@@ -4,6 +4,7 @@
 //   성적표는 IB 점수와 한국 교육과정 점수를 한 표에 나란히 보여 준다 (칸 이름은 올린 파일을 그대로 따른다)
 import { gr } from './grades-api.js';
 import { unzip, readTable } from './xlsx.js';
+import { parsePdf } from './grade-pdf.js';
 import { sure } from './ask.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -119,16 +120,39 @@ export const hasIb = (cols) => (cols ?? []).some((c) => /IB/i.test(c));
 
 // ───────── 성적표 한 장 (화면 · 인쇄 · PDF 모두 같은 모양)
 //   학생에게 주는 자료에는 학번 · 이름이 없다(서버가 뺀다). 그때는 학번 · 성명 줄을 그리지 않는다. 선생님 화면에만 나온다
+// 첫 칸이 "구분"인 성적표(PDF 에서 읽은 것)는 구분마다 표를 따로 그린다: 국내 수행평가 표(영역이 세로로) / IB MYP 표(기준이 가로로). ※ 안내 글은 제 표 바로 아래에 둔다
+function partsHtml(rep, r) {
+  const groups = [];
+  for (const row of r.items) { let g = groups.find((x) => x.name === row[0]); if (!g) groups.push(g = { name: row[0], rows: [] }); g.rows.push(row); }
+  const notes = (rep.note ?? '').split('\n').filter(Boolean), note = (list) => (list.length ? `<p class="gr-note">${esc(list.join('\n'))}</p>` : '');
+  const cols = rep.cols.slice(1).map((c, i) => (i === 0 ? '영역' : c));
+  let krDone = false;
+  return groups.map((g, k) => {
+    const ib = /IB/i.test(g.name), head = `<h3 class="gr-part">${k + 1}. ${esc(g.name)}${ib ? ' 평가' : ''}</h3>`;
+    if (!ib) {
+      const mine = krDone ? [] : notes.filter((n) => !/IB/i.test(n)); krDone = true;
+      // 휴대전화에서는 "평가 내용" 칸을 숨기고 그 글을 영역 이름 아래에 작게 보여 준다 (표가 짧아져 1분 안에 다 볼 수 있게)
+      return `${head}<table class="gr-score gr-kr"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+        <tbody>${g.rows.map((row) => `<tr class="${/합계|총점/.test(row[1]) ? 'sum' : ''}">${row.slice(1).map((c, j) => `<td data-l="${esc(cols[j])}">${esc(c)}${j === 0 && row[2] ? `<small class="gr-in">${esc(row[2])}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>${note(mine)}`;
+    }
+    const crit = g.rows.filter((x) => !/합계/.test(x[1])), total = g.rows.find((x) => /합계/.test(x[1]));
+    const line = (label, pick) => `<tr><th>${esc(label)}</th>${crit.map((x) => `<td>${esc(pick(x))}</td>`).join('')}</tr>`;
+    return `${head}<table class="gr-ib"><tbody>${line('평가 기준', (x) => x[1])}${line('성취 수준', (x) => x[2].replace(/^성취 수준\s*/, ''))}${line(`환산 점수${crit[0]?.[3] ? ` (${crit[0][3]})` : ''}`, (x) => x[4])}
+      ${total ? `<tr class="sum"><th>환산 합계${total[3] ? ` (${total[3]}점 만점)` : ''}</th><td colspan="${crit.length}">${esc(total[4])}</td></tr>` : ''}</tbody></table>${note(notes.filter((n) => /IB/i.test(n)))}`;
+  }).join('');
+}
 export function sheet(rep, r) {
+  const parted = rep.cols?.[0] === '구분';
   const sign = r.sign && PNG.test(r.sign) ? `<img class="gr-sig" src="${r.sign}" alt="학생 서명">` : '<span class="gr-line">서명: ______________________________</span>';
   return `<section class="sheet gr-sheet">
     <h2 class="gr-title">${esc(rep.title)}</h2>${rep.subtitle ? `<p class="gr-sub">${esc(rep.subtitle)}</p>` : ''}
     <table class="gr-info">${r.code ? `<tr><th>학번</th><td>${esc(r.code)}</td><th>성명</th><td>${esc(r.name)}</td></tr>` : ''}
       <tr><th>확인일</th><td colspan="3">${r.signedAt ? dayOf(r.signedAt) : '년 &emsp; 월 &emsp; 일'}</td></tr></table>
-    <table class="gr-score"><thead><tr>${rep.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
-      <tbody>${r.items.map((row, i) => `<tr class="${i === r.items.length - 1 && /합계|총점/.test(row[0] + row[1]) ? 'sum' : ''}">${row.map((c, j) => `<td data-l="${esc(rep.cols[j])}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    ${parted ? partsHtml(rep, r) : `<table class="gr-score"><thead><tr>${rep.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${r.items.map((row, i) => `<tr class="${i === r.items.length - 1 && /합계|총점/.test(row[0] + row[1]) ? 'sum' : ''}">${row.map((c, j) => `<td data-l="${esc(rep.cols[j])}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`}
+    ${r.boxes.length && parted ? `<h3 class="gr-part">${r.items.some((x) => /IB/i.test(x[0])) ? 3 : 2}. 선생님 피드백</h3>` : ''}
     ${r.boxes.map((b) => `<div class="gr-box"><h3>${esc(b.title)}</h3><p>${esc(b.body)}</p></div>`).join('')}
-    ${rep.note ? `<p class="gr-note">${esc(rep.note)}</p>` : ''}
+    ${rep.note && !parted ? `<p class="gr-note">${esc(rep.note)}</p>` : ''}
     <div class="gr-box gr-signbox"><h3>학생 서명</h3><div class="gr-sigarea">${sign}</div></div>
     ${rep.footer ? `<p class="gr-foot">${esc(rep.footer)}</p>` : ''}</section>`;
 }
@@ -257,7 +281,7 @@ export async function mountGrades(root, me) {
       <div><label for="gr_foot">맨 아래 글</label><input id="gr_foot" maxlength="200" value="${esc(draft.footer)}"></div></div>
       ${draft.id ? '<p class="note">성적이나 글이 바뀐 학생은 서명이 지워져 다시 서명해야 합니다. 바뀌지 않은 학생의 서명은 그대로 남습니다. 파일에 없는 학번은 지워집니다.</p>' : ''}
       <div class="dy-row"><button class="btn" data-gr="saveDraft">${draft.id ? '바꿔 올리기' : '올리기'}</button><button class="btn ghost" data-gr="cancel">취소</button></div></div>`;
-  const pick = (label, id = '') => `<label class="btn small ${id ? 'ghost' : ''} gr-file">${label}<input type="file" accept=".docx,.xlsx" data-gr-file="${id}" hidden></label>`;
+  const pick = (label, id = '') => `<label class="btn small ${id ? 'ghost' : ''} gr-file">${label}<input type="file" accept=".docx,.xlsx,.pdf" data-gr-file="${id}" hidden></label>`;
   // 내 IB 환산표: 한국식 점수 몇 점 이상이면 IB 몇 점인지. 수행평가 엑셀을 올릴 때 쓴다
   const convHtml = () => `<details class="card gr-conv" ${convOpen ? 'open' : ''}><summary>내 IB 환산표 <span class="muted">만점 ${conv.max}점 기준 · ${[8, 6, 4, 2].map((n) => `${conv.min[n]}점↑ = IB ${n}`).join(' · ')} …</span></summary>
       <p class="muted">수행평가 엑셀(한국식 점수)을 올릴 때, 한국식 점수를 이 표에 따라 IB 점수(0 ~ 8점)로 바꿉니다. 선생님마다 따로 저장됩니다. 이 표는 <b>기본값</b>입니다. 엑셀을 올리면 영역마다 그 영역의 만점에 맞춰 이 표가 채워지고, 그 자리에서 영역별로 고칠 수 있습니다. 표를 바꿔도 이미 올린 성적확인서는 바뀌지 않으니, 바꾼 뒤에는 엑셀을 다시 올려 주세요.</p>
@@ -267,8 +291,8 @@ export async function mountGrades(root, me) {
       <div class="dy-row"><button class="btn small" data-gr="saveConv">환산표 저장</button></div></details>`;
 
   function listHtml() {
-    return `<div class="note">성적확인서 워드 파일(.docx)이나 나이스 수행평가 엑셀(.xlsx)을 올리면 학생마다 한 장씩 만들어집니다. 학생은 로그인해서 <b>자기 것만</b> 보고 휴대전화로 서명합니다. 올린 선생님과 총 관리자만 열 수 있습니다.</div>
-      <div class="dy-row rs-admin">${pick('+ 성적 올리기 (워드 .docx · 엑셀 .xlsx)')}</div>
+    return `<div class="note">성적확인서 워드 파일(.docx) · PDF(학생마다 한 쪽)나 나이스 수행평가 엑셀(.xlsx)을 올리면 학생마다 한 장씩 만들어집니다. PDF는 영역별 점수와 선생님 피드백을 그대로 읽습니다 (<a href="sample-grade-sheet.pdf" download="성적확인서-양식-예시.pdf">PDF 양식 예시 내려받기</a>). 학생은 로그인해서 <b>자기 것만</b> 보고 휴대전화로 서명합니다. 올린 선생님과 총 관리자만 열 수 있습니다.</div>
+      <div class="dy-row rs-admin">${pick('+ 성적 올리기 (워드 .docx · PDF · 엑셀 .xlsx)')}</div>
       ${draft && !draft.id ? draftHtml() : ''}
       ${convHtml()}
       <div class="card gr-share"><h3>학생에게 알릴 주소 · QR</h3><p class="muted">학생이 이 주소나 QR로 들어와 로그인하면 바로 성적 확인 화면이 열립니다. 주소만으로는 아무 성적도 보이지 않고, 로그인한 학생 본인 것만 보입니다.</p>
@@ -298,7 +322,7 @@ export async function mountGrades(root, me) {
           <button class="btn small ghost" data-gr="show" data-id="all">모두 펼쳐 보기</button>
           <button class="btn small ghost" data-gr="show" data-id="signed">서명한 학생만 보기</button>
           <button class="btn small ghost" data-gr="labels">영역 · 목표 고치기</button>
-          ${pick('성적 다시 올리기 (.docx)', p.id)}
+          ${pick('성적 다시 올리기 (.docx · .pdf)', p.id)}
           <button class="btn small danger" data-gr="remove">지우기</button></div></div>
       ${draft?.id === p.id ? draftHtml() : ''}${labels && rows.length ? labelsHtml() : ''}
       <div class="card gr-ways"><h3>로그인 없이 서명받기</h3>
@@ -450,6 +474,7 @@ export async function mountGrades(root, me) {
       const file = input.files[0];
       let parsed;
       if (/\.docx$/i.test(file.name)) parsed = await parseDocx(new Uint8Array(await file.arrayBuffer()));
+      else if (/\.pdf$/i.test(file.name)) parsed = await parsePdf(new Uint8Array(await file.arrayBuffer()));   // 학생마다 한 쪽씩인 성적확인서 PDF (grade-pdf.js)
       else {   // 수행평가 엑셀: 학생별 성적표는 올리기 직전에 만든다 (학년 · IB 목표를 고칠 수 있게)
         const raw = parseScoreTable(await readTable(file), file.name);
         const mode = localStorage.getItem('gr_mode') === 'kr' ? 'kr' : 'ib';
