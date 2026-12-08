@@ -58,7 +58,7 @@ a { color: inherit; }
 .link { background: none; border: 0; padding: 12px 0; color: var(--sub); text-decoration: underline; text-underline-offset: 3px; font-size: var(--t-small); }
 
 /* 로그인: 선생님 / 학생 고르기 */
-.choose { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding-bottom: 96px; }
+.choose { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding-bottom: 16px; }
 .choice { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; display: flex; flex-direction: column; gap: 8px; }
 .choice h2 { font-size: var(--t-title); letter-spacing: -0.02em; }
 .choice p { color: var(--sub); font-size: 15px; flex: 1; }
@@ -76,7 +76,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* 방 카드 */
 .section { font-size: var(--t-small); font-weight: 600; color: var(--sub); margin: 8px 0 14px; }
-.rooms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding-bottom: 96px; }
+.rooms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding-bottom: 32px; }
 .room { display: flex; flex-direction: column; gap: 6px; min-height: 168px; padding: 24px; background: var(--card); border: 1px solid var(--line);
   border-radius: var(--radius); text-decoration: none; transition: border-color .15s, transform .15s; }
 .room:hover { border-color: var(--accent); transform: translateY(-2px); }
@@ -483,3 +483,26 @@ body.kiosk header, body.kiosk .back, body.kiosk .roomhead, body.kiosk .sg-tabs, 
 .lt-submit { margin: 18px 0 40px; }
 .lt-miss { margin-top: 12px; }
 @media print { .sheet.lt-page { width: 190mm; max-width: none; } }
+/* 아이콘 만들기 (앱 설치) */
+.install { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 72px; padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+.install img { border-radius: 12px; }
+.install div { flex: 1; min-width: 180px; }
+.install p { color: var(--sub); font-size: 14px; margin: 2px 0 0; }
+@media (max-width: 640px) { .install { padding: 12px 14px; gap: 10px; flex-wrap: nowrap; } .install p { display: none; } .install img { width: 36px; height: 36px; } .install div { min-width: 0; font-size: 14px; } .install .btn { white-space: nowrap; } }
+.install.on-phone { display: none; }
+@media (max-width: 640px) { .install.on-phone { display: flex; margin: 0 0 14px; } .install.on-pc { display: none; } .hero { padding: 36px 0 20px; } }
+@media (max-width: 640px) { .choice { padding: 18px 20px; min-height: 0; gap: 8px; } .choice p { font-size: 14px; } }
+.choose.one { grid-template-columns: minmax(0, 520px); }
+.choose.one .choice .btn { align-self: stretch; text-align: center; justify-content: center; padding-top: 16px; padding-bottom: 16px; font-size: 17px; }
+.install.on-phone, .install.on-pc { max-width: 520px; }
+/* 로그인 화면: 컴퓨터는 두 칸(소개 | 로그인), 휴대전화는 한 줄 */
+.login { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 440px); gap: 56px; align-items: center; padding: 56px 0 72px; }
+.login .hero { padding: 0; }
+.login-side { display: grid; gap: 14px; }
+.login-side .choice .btn { align-self: stretch; justify-content: center; text-align: center; padding-top: 16px; padding-bottom: 16px; font-size: 17px; }
+.install.slim { margin: 0; padding: 12px 14px; gap: 10px; flex-wrap: nowrap; border-radius: var(--radius); }
+.install.slim p { display: none; }
+.install.slim img { width: 36px; height: 36px; }
+.install.slim div { min-width: 0; font-size: 14px; }
+.install.slim .btn { white-space: nowrap; }
+@media (max-width: 860px) { .login { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0 48px; } .login .hero { padding: 0; } .login-side { max-width: 520px; width: 100%; } }

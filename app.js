@@ -56,26 +56,52 @@ function frame(me, ...body) {
         signedIn && h('div', { class: 'who' },
           (me.kind === 'teacher' || me.kind === 'student') && h('span', { class: 'tag' }, kindName(me)),
           me.name && h('span', {}, me.name),
-          h('button', { class: 'btn ghost small', onclick: (e) => run(e.target, () => api.signOut()) }, '로그아웃'))),
+          h('button', { class: 'btn ghost small', onclick: (e) => run(e.target, () => api.signOut()) }, '로그아웃')),
+        !signedIn && me.right),
       ...body),
   ];
 }
 
-// ── 로그인 전: 선생님 / 학생 고르기
-function loginView(me) {
-  const choice = (want, title, text) => h('div', { class: 'choice' },
-    h('h2', {}, title), h('p', {}, text),
-    h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.signIn(want)) }, '구글 계정으로 로그인'));
-  return frame(me,
-    h('section', { class: 'hero' },
-      h('h1', {}, '우리 학교 일을', h('br'), '한곳에서.'),
-      h('p', {}, `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다. 선생님인지 학생인지 먼저 골라 주세요.`),
-      me.note && h('p', { class: 'err', role: 'alert' }, me.note)),
-    h('section', { class: 'choose' },
-      choice('teacher', '선생님', '처음 로그인하면 이름과 담당을 적어 신청하고, 관리자가 승인한 뒤부터 쓸 수 있습니다.'),
-      choice('student', '학생', '교육청 계정이나 학교에서 만들어 준 구글 아이디로 로그인합니다. 처음에 학번과 이름을 적으면 바로 쓸 수 있습니다.')));
+// ── 바탕화면 · 휴대전화 홈 화면에 아이콘 만들기 (앱처럼 설치)
+//   크롬 · 엣지 · 안드로이드는 브라우저가 설치 창을 띄워 준다. 아이폰 등 그렇지 않은 곳에서는 만드는 방법을 알려 준다
+let installEvt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function install() {
+  if (installEvt) { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice.catch(() => {}); return; }
+  const ua = navigator.userAgent;
+  tell(/KAKAOTALK|NAVER\(inapp|Instagram|FB_IAB/i.test(ua) ? '카카오톡 같은 앱 안에서는 아이콘을 만들 수 없어요.\n오른쪽 아래(또는 위)의 ⋮ 를 눌러 "다른 브라우저로 열기"를 고른 뒤 다시 눌러 주세요.'
+    : /iPhone|iPad|iPod/i.test(ua) ? '아이폰 · 아이패드: 사파리로 연 뒤\n① 아래의 공유 버튼(네모에 화살표 ↑)을 누르고\n② "홈 화면에 추가"를 고르면 아이콘이 생깁니다.'
+    : /Android/i.test(ua) ? '안드로이드: 크롬 오른쪽 위의 ⋮ 를 누르고\n"홈 화면에 추가" 또는 "앱 설치"를 고르면 아이콘이 생깁니다.'
+    : '컴퓨터(크롬 · 엣지):\n① 주소창 오른쪽 끝의 설치 아이콘(모니터에 ↓ 모양)을 누르거나\n② 오른쪽 위 메뉴(⋮) → "캐스트, 저장, 공유" → "페이지를 앱으로 설치"를 고르면 바탕화면에 아이콘이 생깁니다.\n(엣지: 메뉴 ⋯ → "앱" → "이 사이트를 앱으로 설치")\n이미 설치했다면 바탕화면이나 시작 메뉴에서 "회현 아고라"를 찾아 주세요.');
 }
+const installBox = (where = '') => !installed() && h('section', { class: 'install ' + where },
+  h('img', { src: 'icon-192.png', alt: '', width: 48, height: 48 }),
+  h('div', {}, h('b', {}, where === 'slim' ? '바탕화면 · 홈 화면에 바로가기' : '바탕화면 · 휴대전화에 아이콘 만들기'), h('p', {}, '앱처럼 아이콘을 눌러 회현 아고라를 바로 열 수 있습니다.')),
+  h('button', { class: 'btn ghost small', onclick: install }, '📲 아이콘 만들기'));
 
+// ── 로그인 전: 선생님 / 학생 고르기
+//   학생 로그인이 기본 화면이고, 선생님은 오른쪽 위의 작은 버튼으로 넘어간다
+//   지난번에 선생님으로 로그인한 기기에서는 선생님 화면이 먼저 나온다 (매번 한 번 더 누르지 않게)
+let loginWho = null;
+function loginView(me) {
+  const who = loginWho ?? (localStorage.getItem('sr_want') === 'teacher' ? 'teacher' : 'student'), teacher = who === 'teacher';
+  const swap = h('button', { class: 'btn ghost small', onclick: () => { loginWho = teacher ? 'student' : 'teacher'; draw(); } }, teacher ? '학생 로그인 →' : '선생님 로그인 →');
+  // 컴퓨터: 왼쪽에 소개 글, 오른쪽에 로그인 칸과 아이콘 만들기를 같은 너비로 쌓는다. 휴대전화: 위에서 아래로 한 줄
+  return frame({ ...me, right: swap },
+    h('section', { class: 'login' },
+      h('div', { class: 'hero' },
+        h('p', { class: 'date' }, teacher ? '선생님' : '학생'),
+        h('h1', {}, '우리 학교 일을', h('br'), '한곳에서.'),
+        h('p', {}, teacher ? `교육청 계정(@${ALLOWED_DOMAIN})으로 로그인합니다.` : '학교에서 만들어 준 구글 아이디나 교육청 계정으로 로그인합니다.'),
+        me.note && h('p', { class: 'err', role: 'alert' }, me.note)),
+      h('div', { class: 'login-side' },
+        h('div', { class: 'choice' },
+          h('h2', {}, teacher ? '선생님 로그인' : '학생 로그인'),
+          h('p', {}, teacher ? '처음 로그인하면 이름과 담당을 적어 신청하고, 관리자가 승인한 뒤부터 쓸 수 있습니다.' : '처음에 학번과 이름을 적으면 바로 쓸 수 있습니다. 알림판, 성적 확인 · 서명, 동아리 신청을 여기서 합니다.'),
+          h('button', { class: 'btn', onclick: (e) => run(e.target, () => api.signIn(who)) }, '구글 계정으로 로그인')),
+        installBox('slim'))));
+}
 // ── 처음 온 사람: 선생님 신청 / 학생 가입
 function joinView(me) {
   const teacher = wanted() === 'teacher';
@@ -323,7 +349,8 @@ async function homeView(me) {
       h('p', {}, r.desc),
       h('div', { class: 'foot' },
         h('span', { class: 'tag gray' }, r.tag ?? { link: '기존 사이트로 연결', soon: '준비 중', app: '사용 가능' }[r.state]),
-        me.kind === 'teacher' && r.who === 'all' && h('span', { class: 'tag gray' }, '학생도 사용'))))));
+        me.kind === 'teacher' && r.who === 'all' && h('span', { class: 'tag gray' }, '학생도 사용'))))),
+    installBox());
 }
 
 // ── 방 안 (지금은 자리만)
