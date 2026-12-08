@@ -3,7 +3,7 @@
 //   교과별 게시판: 알림마다 교과를 고른다(고르지 않으면 "학교 공지"). 위쪽의 교과 단추로 그 교과의 게시판만 볼 수 있다
 //   선생님: 모든 알림을 보고, 새 알림을 올린다. 자기가 올린 것은 고치고 지운다 (총 관리자는 모두)
 //   나중에 회현 아틀라스에서 단원계획서 · TSC 를 자동으로 보내 주면 "아틀라스" 표시가 붙어 같은 목록에 나온다 (서버의 source 칸)
-import { nb, KINDS, SUBJECTS, MAX_FILES, checkFile, today } from './notice-api.js';
+import { nb, KINDS, SUBJECTS, MAX_FILES, LINK, checkFile, today } from './notice-api.js';
 import { sure } from './ask.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,6 +49,7 @@ export async function mountNotice(root, me) {
       <h3>${esc(p.title)}</h3>
       ${w ? `<p class="nb-when ${w.state}">📅 ${w.label} <b>${w.tag}</b></p>` : ''}
       ${p.body ? `<div class="nb-body">${text(p.body)}</div>` : ''}
+      ${p.link && LINK.test(p.link) ? `<div class="nb-files"><a class="btn small ghost nb-link" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">🔗 링크 열기 <span class="muted">${esc(new URL(p.link).host)}</span></a></div>` : ''}
       ${filesHtml(p, false)}
       <div class="nb-meta muted">${esc(p.by)} 선생님 · ${esc(p.at)}${p.mine ? ` <button class="link" data-nb="edit" data-id="${p.id}">고치기</button><button class="link danger" data-nb="remove" data-id="${p.id}">지우기</button>` : ''}</div></article>`;
   };
@@ -63,7 +64,8 @@ export async function mountNotice(root, me) {
       <label>보여 줄 학년 (아무것도 고르지 않으면 모든 학년)</label>
       <div class="chk">${[1, 2, 3].map((g) => `<label><input type="checkbox" class="nb-grade" value="${g}" ${f.grades.includes(g) ? 'checked' : ''}> ${g}학년</label>`).join('')}
         <label><input type="checkbox" id="nb_pin" ${f.pinned ? 'checked' : ''}> 📌 맨 위에 고정</label></div>
-      <label>파일 붙이기 (알림 하나에 ${MAX_FILES}개까지, 파일 하나 20MB까지)</label>
+      <label for="nb_link">링크 붙이기 (구글 드라이브 · 문서 · 영상 주소 등, 비워도 됩니다)</label><input id="nb_link" type="url" maxlength="500" value="${esc(f.link ?? '')}" placeholder="https://">
+      <label>파일 붙이기 — PDF · 한글(hwp, hwpx) · 사진 등 (알림 하나에 ${MAX_FILES}개까지, 파일 하나 20MB까지)</label>
       ${f.id ? filesHtml(post(f.id), true) : ''}
       <label class="btn small ghost nb-pick">+ 파일 고르기<input type="file" id="nb_files" multiple hidden></label>
       <div class="nb-picked muted">${picked.length ? picked.map((x) => `${esc(x.name)} (${sizeText(x.size)})`).join(', ') : ''}</div>
@@ -90,12 +92,12 @@ export async function mountNotice(root, me) {
       <div id="nb-toast" class="toast" role="status" style="display:none"></div>`;
   }
 
-  const read = () => ({ id: form.id, kind: $('nb_kind').value, subject: $('nb_subject').value, title: $('nb_title').value, body: $('nb_body').value, starts: $('nb_starts').value || null, ends: $('nb_ends').value || null,
+  const read = () => ({ id: form.id, kind: $('nb_kind').value, subject: $('nb_subject').value, title: $('nb_title').value, body: $('nb_body').value, link: $('nb_link').value.trim(), starts: $('nb_starts').value || null, ends: $('nb_ends').value || null,
     grades: [...root.querySelectorAll('.nb-grade:checked')].map((x) => Number(x.value)), pinned: $('nb_pin').checked });
 
   const acts = {
-    new: () => { form = { kind: '공지', subject: board === '전체' || board === SCHOOL ? '' : board, title: '', body: '', grades: [], starts: null, ends: null, pinned: false }; picked = []; draw(); $('nb_title').focus(); },
-    edit: (id) => { const p = post(id); form = { id, kind: p.kind, subject: p.subject, title: p.title, body: p.body, grades: [...p.grades], starts: p.starts, ends: p.ends, pinned: p.pinned }; picked = []; draw(); root.querySelector('.nb-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    new: () => { form = { kind: '공지', subject: board === '전체' || board === SCHOOL ? '' : board, title: '', body: '', link: '', grades: [], starts: null, ends: null, pinned: false }; picked = []; draw(); $('nb_title').focus(); },
+    edit: (id) => { const p = post(id); form = { id, kind: p.kind, subject: p.subject, title: p.title, body: p.body, link: p.link ?? '', grades: [...p.grades], starts: p.starts, ends: p.ends, pinned: p.pinned }; picked = []; draw(); root.querySelector('.nb-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     cancel: () => { form = null; picked = []; draw(); },
     filter: (k) => { filter = k; if (form) Object.assign(form, read()); draw(); },
     board: (b) => { board = b; filter = '전체'; if (form) Object.assign(form, read()); draw(); },
@@ -103,6 +105,7 @@ export async function mountNotice(root, me) {
     save: () => {
       const p = read(); Object.assign(form, p);
       if (!p.title.trim()) return toast('제목을 적어 주세요');
+      if (p.link && !LINK.test(p.link)) return toast('링크는 https:// 로 시작하는 주소만 넣을 수 있습니다');
       const have = p.id ? post(p.id).files.length : 0;
       if (have + picked.length > MAX_FILES) return toast(`파일은 알림 하나에 ${MAX_FILES}개까지 붙일 수 있습니다`);
       const files = picked;
@@ -129,4 +132,6 @@ export async function mountNotice(root, me) {
     catch (err) { e.target.value = ''; toast(err); }
   };
   draw();
+  const jump = sessionStorage.getItem('nb_jump'); sessionStorage.removeItem('nb_jump');
+  if (jump && post(jump)) { const el = root.querySelector(`[data-post="${jump}"]`); el?.classList.add('nb-hit'); el?.scrollIntoView({ block: 'center' }); }
 }

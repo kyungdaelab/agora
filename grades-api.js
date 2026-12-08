@@ -48,7 +48,7 @@ const demo = {
   async open(me, id) {
     teacher(me); const s = load(), p = s.reports.find((x) => x.id === id) ?? fail('성적확인서를 찾을 수 없습니다'), ev = (s.events ?? []).filter((e) => p.rows.some((r) => r.id === e.row));
     const count = (row, kind) => ev.filter((e) => e.row === row && e.kind === kind).length;
-    return { report: head(p), rows: [...p.rows].sort((a, b) => a.code.localeCompare(b.code)).map((r) => ({ ...r, log: { open: count(r.id, 'open'), key: count(r.id, 'key'), leave: count(r.id, 'leave'), pdf: count(r.id, 'pdf') } })),
+    return { report: head(p), rows: [...p.rows].sort((a, b) => a.code.localeCompare(b.code)).map((r) => ({ ...r, locked: (r.fail ?? 0) >= 5, log: { open: count(r.id, 'open'), key: count(r.id, 'key'), leave: count(r.id, 'leave'), pdf: count(r.id, 'pdf') } })),
       events: ev.slice(-300).reverse().map((e) => { const r = p.rows.find((x) => x.id === e.row); return { code: r.code, name: r.name, kind: e.kind, at: e.at }; }) };
   },
   async log(me, rowId, kind) { const s = load(); if (!mineOf(s, me).some(([, r]) => r.id === rowId)) return; (s.events ??= []).push({ row: rowId, kind, at: now().slice(5) + ':' + String(new Date().getSeconds()).padStart(2, '0') }); save(s); },
@@ -72,7 +72,26 @@ const demo = {
     Object.assign(hit[1], { sign: png, signedAt: now(), signedEmail: me.email ?? '' }); save(s);
   },
   async unsign(me, rowId) { teacher(me); const s = load(); for (const p of s.reports) for (const r of p.rows) if (r.id === rowId) Object.assign(r, { sign: null, signedAt: null, signedEmail: null }); save(s); },
+  // 확인번호로 받기 (로그인 없이) · 교실에서 선생님 기기로 서명받기
+  async guestOn(me, id, on) { teacher(me); const s = load(), p = s.reports.find((x) => x.id === id); p.guest = !!on; if (on) for (const r of p.rows) if (!r.pass) { r.pass = newPass(); r.fail = 0; } save(s); },
+  async passReset(me, rowId) { teacher(me); const s = load(); for (const p of s.reports) for (const r of p.rows) if (r.id === rowId) { r.pass = newPass(); r.fail = 0; } save(s); },
+  async signFor(me, rowId, png) { teacher(me); const s = load(), r = s.reports.flatMap((p) => p.rows).find((x) => x.id === rowId) ?? fail('학생을 찾을 수 없습니다'); if (r.sign) fail('이미 서명했습니다'); Object.assign(r, { sign: png, signedAt: now(), signedEmail: '교실 서명' }); save(s); },
+  async guestOpen(id, code, pass) { const s = load(), g = guestRow(s, id, code, pass); save(s); if (g.error) fail(g.error); (s.events ??= []).push({ row: g.r.id, kind: 'open', at: now().slice(5) + ':00' }); save(s);
+    return { report: head(g.p), row: { id: g.r.id, items: g.r.items, sign: null, signedAt: null, boxes: g.r.boxes.map((b) => ({ ...b, body: b.body.split(g.r.name).join('○○○') })) } }; },
+  async guestSign(id, code, pass, png) { const s = load(), g = guestRow(s, id, code, pass); if (g.error) { save(s); fail(g.error); } Object.assign(g.r, { sign: png, signedAt: now(), signedEmail: '확인번호' }); save(s); },
+  async guestLog(id, code, pass, kind) { const s = load(), g = guestRow(s, id, code, pass); if (!g.error) { (s.events ??= []).push({ row: g.r.id, kind, at: now().slice(5) + ':00' }); save(s); } },
 };
+const newPass = () => String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+function guestRow(s, id, code, pass) {
+  const p = s.reports.find((x) => x.id === id && x.open && x.guest); if (!p) return { error: '지금은 확인번호로 열 수 없는 성적확인서입니다. 담당 선생님께 여쭤 보세요' };
+  const r = p.rows.find((x) => x.code === String(code).trim()); if (!r) return { error: '학번이나 확인번호가 맞지 않습니다' };
+  if ((r.fail ?? 0) >= 5) return { error: '확인번호를 여러 번 틀려 잠겼습니다. 담당 선생님께 새 번호를 받아 주세요' };
+  if (!r.pass || r.pass !== String(pass).trim()) { r.fail = (r.fail ?? 0) + 1; return { error: '학번이나 확인번호가 맞지 않습니다' }; }
+  if (r.sign) return { error: '이미 서명을 마친 성적확인서입니다. 확인번호는 한 번만 쓸 수 있습니다' };
+  return { p, r };
+}
+// 서버는 틀렸을 때 { error } 를 돌려준다 (틀린 횟수를 적어 두어야 해서 오류로 끊지 않는다)
+const guestRpc = async (fn, args) => { const d = await rpc(fn, args); if (d?.error) fail(d.error); return d; };
 
 const real = {
   boot: () => rpc('gr_boot'),
@@ -86,6 +105,12 @@ const real = {
   setLabels: (_, id, labels) => rpc('gr_set_labels', { p_id: id, p_labels: labels }),
   conv: () => rpc('gr_conv_get'),
   setConv: (_, c) => rpc('gr_conv_set', { p: c }),
+  guestOn: (_, id, on) => rpc('gr_guest_on', { p_id: id, p_on: on }),
+  passReset: (_, rowId) => rpc('gr_pass_reset', { p_row: rowId }),
+  signFor: (_, rowId, png) => rpc('gr_sign_for', { p_row: rowId, p_png: png }),
+  guestOpen: (id, code, pass) => guestRpc('gr_guest_open', { p_report: id, p_code: code, p_pass: pass }),
+  guestSign: (id, code, pass, png) => guestRpc('gr_guest_sign', { p_report: id, p_code: code, p_pass: pass, p_png: png }),
+  guestLog: (id, code, pass, kind) => rpc('gr_guest_log', { p_report: id, p_code: code, p_pass: pass, p_kind: kind }),
 };
 
 export const gr = DEMO ? demo : real;

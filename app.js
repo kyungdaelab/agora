@@ -12,8 +12,11 @@ import { mountFiles } from './files.js';
 import { sure, tell } from './ask.js';
 import { mountAfter } from './after.js';
 import { mountAttend, mountAttendEntry } from './attend.js';
-import { mountGrades } from './grades.js';
+import { mountSign } from './sign-room.js';
+import { mountGuest } from './guest.js';
+import { mountLetters } from './letters.js';
 import { mountNotice } from './notice.js';
+import { newsFor, markSeen } from './news.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -291,10 +294,19 @@ async function homeView(me) {
   const ids = admin ? await api.studentIds().catch(() => null) : null;   // 0005_student_ids.sql 실행 전에는 이 칸을 숨긴다
   const idGroups = ids ? await api.studentGroups().catch(() => null) : null;   // 0022_id_groups.sql 실행 전에는 분류 없이 보여 준다
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+  // 새 소식: 새로 올라온 알림 · 서명할 성적확인서. 누르면 그 방으로 가고 사라진다 (7일이 지나도 사라진다)
+  const news = await newsFor(me).catch(() => []);
+  const seeNews = (x) => { markSeen(me, [x.id]); if (x.post) sessionStorage.setItem('nb_jump', x.post); if (x.tab) sessionStorage.setItem('sg_tab', x.tab); };
   return frame(me,
     h('section', { class: 'hero' },
       h('p', { class: 'date' }, today),
       h('h1', {}, me.name ? `${me.name}${me.kind === 'student' ? '' : ' 선생님'},` : '안녕하세요,', h('br'), '어디로 갈까요?')),
+    news.length > 0 && h('section', { class: 'news', 'aria-label': '새 소식' },
+      h('div', { class: 'news-head' }, h('b', {}, `🔔 새 소식 ${news.length}건`),
+        h('button', { class: 'link', onclick: () => { markSeen(me, news.map((x) => x.id)); document.querySelector('.news')?.remove(); } }, '모두 확인')),
+      news.slice(0, 8).map((x) => h('a', { class: 'news-item', href: '#/room/' + x.room, onclick: () => seeNews(x) },
+        h('span', { class: 'news-ico' }, x.icon), h('span', { class: 'news-txt' }, h('small', {}, x.label), h('b', {}, x.title), h('span', {}, x.sub)), h('span', { class: 'news-new' }, 'NEW'))),
+      news.length > 8 && h('p', { class: 'muted' }, `외 ${news.length - 8}건은 학생 알림판에서 볼 수 있습니다.`)),
     admin && h('p', { class: 'section' }, `승인을 기다리는 선생님 ${waiting.length}명`),
     admin && h('div', { class: 'panel' },
       waiting.length === 0 ? h('div', { class: 'empty' }, '기다리는 신청이 없습니다.') : waiting.map((w) => h('div', { class: 'item' },
@@ -339,6 +351,23 @@ async function draw() {
     const room = document.getElementById('room');
     return att[1] ? mountAttend(room, att[1]) : mountAttendEntry(room);
   }
+  // 로그인 없이 성적확인서에 서명하는 화면(#/sign/성적확인서 id): 학번 + 개인 확인번호로 연다
+  const guest = /^#\/sign\/([\w-]{6,40})\/?$/.exec(location.hash);
+  if (guest && !sessionStorage.getItem('gr_kiosk')) {
+    app.replaceChildren(...frame({ kind: 'none' }, h('div', { class: 'dy', id: 'room' })).filter(Boolean));
+    return mountGuest(document.getElementById('room'), guest[1]);
+  }
+  // 교실 서명받기 중에는 다른 화면으로 가지 못하게 한다 (선생님이 정한 숫자를 넣어 끝내야 풀린다)
+  if (sessionStorage.getItem('gr_kiosk') && location.hash !== '#/room/grades') { location.hash = '#/room/grades'; return; }
+  // 보호자가 로그인 없이 가정통신문 · 동의서에 서명하는 화면(#/form/열쇠)
+  const form = /^#\/form\/(\w{32,80})\/?$/.exec(location.hash);
+  if (form && !sessionStorage.getItem('gr_kiosk')) {
+    app.replaceChildren(...frame({ kind: 'none' }, h('div', { class: 'dy', id: 'room' })).filter(Boolean));
+    return mountLetters(document.getElementById('room'), { kind: 'none' }, form[1]);
+  }
+  // 가정통신문 · 동의서 하나로 바로 가는 주소(#/letter/문서 id): 단톡방에 올린 링크. 로그인한 뒤 그 문서가 바로 열린다
+  const letter = /^#\/letter\/([\w-]{6,40})\/?$/.exec(location.hash);
+  if (letter) { sessionStorage.setItem('sg_tab', 'letters'); sessionStorage.setItem('lt_jump', letter[1]); location.hash = '#/room/grades'; return; }
   let me;
   try { me = await api.whoami(); } catch (e) { me = { kind: 'none' }; console.warn(e); }
   // 방 주소(예: 성적 확인 QR)로 들어왔는데 아직 로그인 전이면, 로그인을 마친 뒤 그 방으로 바로 데려간다
@@ -354,7 +383,7 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountGrades, notice: mountNotice }[room?.id];
+  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountSign, notice: mountNotice }[room?.id];
   if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });

@@ -6,7 +6,7 @@ import { gr } from './grades-api.js';
 import { unzip, readTable } from './xlsx.js';
 import { sure } from './ask.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 const dayOf = (at) => { const [y, m, d] = String(at).slice(0, 10).split('-').map(Number); return `${y}년 ${m}월 ${d}일`; };
 
@@ -102,9 +102,24 @@ export function scoreRows(raw, tables, goals, grade) {
   });
 }
 
+// 한국 교육과정 점수만 있는 성적표 (IB 학교가 아닌 순회학교 등): IB 목표 · IB 점수 칸이 없다
+export const KR_COLS = ['영역', '만점', '점수', '비고'];
+export const SUB_IB = 'IB 성적 및 한국 교육과정 점수 안내', SUB_KR = '교육과정 영역별 점수 안내';
+export const NOTE_IB = '※ IB 점수는 한국 교육과정 영역 점수를 담당 선생님의 환산표에 따라 환산한 결과입니다.';
+export function krRows(raw, grade) {
+  return raw.students.map((st) => {
+    let sum = 0, maxSum = 0;
+    const items = raw.areas.map((a, i) => { const s = st.scores[i]; maxSum += a.max; if (s != null) sum += s; return [a.name, a.max + '점', s == null ? '-' : s + '점', '']; });
+    items.push(['합계', maxSum + '점', sum + '점', '']);
+    return { code: `${grade}${st.cls}${String(st.num).padStart(2, '0')}`, name: st.name, team: '', items, boxes: [] };
+  });
+}
+// 성적확인서가 IB 성적을 담고 있는지 (칸 이름으로 안다)
+export const hasIb = (cols) => (cols ?? []).some((c) => /IB/i.test(c));
+
 // ───────── 성적표 한 장 (화면 · 인쇄 · PDF 모두 같은 모양)
 //   학생에게 주는 자료에는 학번 · 이름이 없다(서버가 뺀다). 그때는 학번 · 성명 줄을 그리지 않는다. 선생님 화면에만 나온다
-function sheet(rep, r) {
+export function sheet(rep, r) {
   const sign = r.sign && PNG.test(r.sign) ? `<img class="gr-sig" src="${r.sign}" alt="학생 서명">` : '<span class="gr-line">서명: ______________________________</span>';
   return `<section class="sheet gr-sheet">
     <h2 class="gr-title">${esc(rep.title)}</h2>${rep.subtitle ? `<p class="gr-sub">${esc(rep.subtitle)}</p>` : ''}
@@ -119,7 +134,7 @@ function sheet(rep, r) {
 }
 
 // 주소를 QR 그림으로 그린다 (아래에 설명 글 한 줄). 저장하면 그대로 PNG 파일이 된다
-async function drawQr(canvas, text, caption) {
+export async function drawQr(canvas, text, caption) {
   const { default: qrcode } = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
   const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
   const n = qr.getModuleCount(), quiet = 4, cell = 8, size = (n + quiet * 2) * cell, foot = 56;
@@ -136,7 +151,7 @@ const KIND = { open: '열어 봄', key: '캡처 · 저장 단축키', leave: '�
 const logText = (g) => (!g || !(g.open || g.key || g.leave || g.pdf) ? '-' : [g.open && `열람 ${g.open}`, g.key && `<span class="pill st-수정">단축키 ${g.key}</span>`, g.leave && `벗어남 ${g.leave}`, g.pdf && `PDF ${g.pdf}`].filter(Boolean).join(' · '));
 
 // 손가락 · 펜 · 마우스로 쓰는 서명 칸
-function signPad(canvas) {
+export function signPad(canvas) {
   const c = canvas.getContext('2d'); let on = false, used = false, last;
   const pos = (e) => { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) * canvas.width / b.width, (e.clientY - b.top) * canvas.height / b.height]; };
   c.lineWidth = 5; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = c.fillStyle = '#111';
@@ -152,6 +167,13 @@ export async function mountGrades(root, me) {
   const $ = (id) => root.querySelector('#' + id);
   const toast = (m) => { const t = $('gr-toast'); if (!t) return; t.textContent = String(m?.message ?? m); t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 4000); };
   let convOpen = false, conv = { ...DEF_CONV, goals: {}, areas: {} };   // 내 IB 환산표 (선생님마다 따로 저장) + 지난번에 영역마다 적은 IB 목표
+  // 교실에서 선생님 기기로 서명받기 (kiosk): 학생이 자기 이름을 눌러 한 명씩 서명한다. 끝낼 때는 시작할 때 정한 숫자를 넣어야 한다
+  //   새로 고쳐도 이 모드가 풀리지 않게 이 탭에만 적어 둔다 (app.js 가 다른 화면으로 못 가게 막는다)
+  const KK = 'gr_kiosk', guestUrl = (id) => location.origin + location.pathname + location.search + '#/sign/' + id;
+  let kiosk = null;
+  const kSaved = me.kind === 'teacher' ? JSON.parse(sessionStorage.getItem(KK) || 'null') : null;
+  if (kSaved) { cur = { report: { id: kSaved.id } }; kiosk = { pin: kSaved.pin, row: null }; }
+  const kEnd = () => { kiosk = null; sessionStorage.removeItem(KK); document.body.classList.remove('kiosk'); };
   const load = async () => {
     B = await gr.boot(me); if (cur) cur = await gr.open(me, cur.report.id).catch(() => null);
     if (B.role === 'teacher') { const c = await gr.conv(me).catch(() => ({})); conv = { max: Number(c.max) || DEF_CONV.max, min: { ...DEF_CONV.min, ...c.min }, goals: c.goals ?? {}, areas: c.areas ?? {} }; }
@@ -172,7 +194,7 @@ export async function mountGrades(root, me) {
       const el = $('gr_left'); if (el) el.textContent = left;
     }, 1000);
   };
-  const more = () => { if (openId) { left = OPEN_SECONDS; const el = $('gr_left'); if (el) el.textContent = left; } };
+  const more = () => { if (openId || kiosk?.row) { left = OPEN_SECONDS; const el = $('gr_left'); if (el) el.textContent = left; } };
   // 열어 둔 동안의 지킴이. 웹사이트가 화면 캡처 자체를 막을 수는 없어서, 할 수 있는 것만 한다:
   //   · 컴퓨터 자판의 캡처 · 저장 · 인쇄 단축키가 눌리면 바로 잠그고 기록한다 (휴대전화의 캡처 버튼은 알 수 없다)
   //   · 다른 창 · 앱으로 넘어가면 잠그고 기록한다   · 성적표 위에서 마우스 오른쪽 단추 · 복사 · 끌기를 막는다
@@ -219,14 +241,16 @@ export async function mountGrades(root, me) {
   // ── 선생님
   const draftHtml = () => `<div class="card rs-form"><h3>${draft.id ? '성적 다시 올리기' : '새 성적확인서'}</h3>
       <p class="muted">파일에서 학생 <b>${draft.rows.length}명</b>을 읽었습니다. 점수표 칸: ${draft.cols.map(esc).join(' · ')}</p>
-      ${draft.raw ? `<p class="note mint">한국식 점수만 든 엑셀입니다. <b>IB 목표를 적은 영역</b>은 아래 표에 따라 IB 점수로 바꿔 넣습니다. <b>영역마다 만점이 달라도 되도록 환산 점수를 영역별로 고칠 수 있습니다.</b> 처음에는 내 IB 환산표를 그 영역의 만점에 맞춰 채워 두었고, 여기서 고친 값은 다음에 같은 영역을 올릴 때 다시 나옵니다. IB 목표를 비워 둔 영역은 한국식 점수만 나옵니다.</p>
+      ${draft.raw ? `<label for="gr_mode">성적 종류</label><select id="gr_mode"><option value="ib" ${draft.mode === 'kr' ? '' : 'selected'}>IB 성적 + 한국 교육과정 점수 (IB 학교)</option><option value="kr" ${draft.mode === 'kr' ? 'selected' : ''}>한국 교육과정 점수만 (IB 학교가 아닌 순회학교 등)</option></select>
+        ${draft.mode === 'kr' ? '<p class="note mint">엑셀의 <b>영역별 점수와 합계만</b> 성적표에 나옵니다. IB 목표와 IB 점수 칸은 만들지 않습니다.</p>' : ''}
+        <p class="note mint" ${draft.mode === 'kr' ? 'hidden' : ''}>한국식 점수만 든 엑셀입니다. <b>IB 목표를 적은 영역</b>은 아래 표에 따라 IB 점수로 바꿔 넣습니다. <b>영역마다 만점이 달라도 되도록 환산 점수를 영역별로 고칠 수 있습니다.</b> 처음에는 내 IB 환산표를 그 영역의 만점에 맞춰 채워 두었고, 여기서 고친 값은 다음에 같은 영역을 올릴 때 다시 나옵니다. IB 목표를 비워 둔 영역은 한국식 점수만 나옵니다.</p>
         <div class="row2"><div><label for="gr_grade">학년 (학번 앞자리)</label><input id="gr_grade" type="number" min="1" max="6" value="${esc(draft.grade)}"></div><div></div></div>
-        <label>영역마다 IB 목표와 환산 점수 <span class="muted">(한국식 점수가 몇 점 이상이면 IB 몇 점인지)</span></label>
+        <div ${draft.mode === 'kr' ? 'hidden' : ''}><label>영역마다 IB 목표와 환산 점수 <span class="muted">(한국식 점수가 몇 점 이상이면 IB 몇 점인지)</span></label>
         <div class="gr-ctwrap"><table class="gr-ctable"><thead><tr><th>영역</th><th>IB 목표</th>${IBS.map((n) => `<th>IB ${n}</th>`).join('')}</tr></thead><tbody>${draft.raw.areas.map((a, i) => `<tr>
           <th class="gr-area">${esc(a.name)} <span class="muted">만점 ${a.max}</span></th>
           <td><input class="gr-goal" maxlength="40" placeholder="비우면 한국식 점수만" aria-label="${esc(a.name)} 의 IB 목표" value="${esc(draft.goals[i])}"></td>
           ${IBS.map((n) => `<td><input class="gr-amin" data-a="${i}" data-ib="${n}" type="number" min="0" max="${a.max}" step="0.5" aria-label="${esc(a.name)} IB ${n}점: 몇 점 이상" value="${draft.tables[i][n]}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
-        <p class="muted">칸의 숫자는 "이 점수 이상이면 그 IB 점수"라는 뜻입니다. 가장 낮은 칸(IB 1)보다 점수가 낮으면 IB 0점입니다.</p>` : ''}
+        <p class="muted">칸의 숫자는 "이 점수 이상이면 그 IB 점수"라는 뜻입니다. 가장 낮은 칸(IB 1)보다 점수가 낮으면 IB 0점입니다.</p></div>` : ''}
       <label for="gr_title">성적확인서 이름 (학생에게 보이는 제목)</label><input id="gr_title" maxlength="100" value="${esc(draft.title)}">
       <label for="gr_sub">작은 제목</label><input id="gr_sub" maxlength="200" value="${esc(draft.subtitle)}">
       <div class="row2"><div><label for="gr_year">학년도</label><input id="gr_year" type="number" value="${draft.year}"></div>
@@ -252,7 +276,7 @@ export async function mountGrades(root, me) {
           <div><input id="gr_link" readonly value="${esc(shareUrl)}" aria-label="성적 확인 주소">
             <div class="dy-row"><button class="btn small" data-gr="copyLink">주소 복사</button><button class="btn small ghost" data-gr="saveQr">QR 그림 저장</button></div></div></div></div>
       <div class="card"><h2>내가 올린 성적확인서</h2>${B.reports.map((p) => `<div class="line gr-item"><div><b>${esc(p.title)}</b> ${p.open ? '<span class="pill mint">학생에게 보임</span>' : '<span class="pill">숨김</span>'}
-          <div class="muted">${p.year}학년도 · 학생 ${p.rows}명 · 서명 ${p.signed}명${p.by ? ` · ${esc(p.by)}` : ''}</div></div>
+          <span class="pill">${hasIb(p.cols) ? 'IB + 한국 교육과정' : '한국 교육과정'}</span><div class="muted">${p.year}학년도 · 학생 ${p.rows}명 · 서명 ${p.signed}명${p.by ? ` · ${esc(p.by)}` : ''}</div></div>
           <button class="btn small" data-gr="open" data-id="${p.id}">열기</button></div>`).join('') || '<p class="muted">아직 올린 성적확인서가 없어요.</p>'}</div>`;
   }
 
@@ -269,7 +293,7 @@ export async function mountGrades(root, me) {
     const p = cur.report, rows = cur.rows, signed = rows.filter((r) => r.sign);
     const shown = show === 'all' ? rows : show === 'signed' ? signed : rows.filter((r) => r.id === show);
     return `<button class="btn small ghost" data-gr="back">← 목록으로</button>
-      <div class="card"><h2>${esc(p.title)}</h2><p class="muted">${p.year}학년도 · 학생 ${rows.length}명 · 서명 ${signed.length}명 · ${p.open ? '학생에게 보이는 중' : '학생에게 숨김'}</p>
+      <div class="card"><h2>${esc(p.title)}</h2><p class="muted">${hasIb(p.cols) ? 'IB + 한국 교육과정' : '한국 교육과정'} · ${p.year}학년도 · 학생 ${rows.length}명 · 서명 ${signed.length}명 · ${p.open ? '학생에게 보이는 중' : '학생에게 숨김'}</p>
         <div class="dy-row"><button class="btn small ghost" data-gr="toggle">${p.open ? '학생에게 숨기기' : '학생에게 보이기'}</button>
           <button class="btn small ghost" data-gr="show" data-id="all">모두 펼쳐 보기</button>
           <button class="btn small ghost" data-gr="show" data-id="signed">서명한 학생만 보기</button>
@@ -277,21 +301,51 @@ export async function mountGrades(root, me) {
           ${pick('성적 다시 올리기 (.docx)', p.id)}
           <button class="btn small danger" data-gr="remove">지우기</button></div></div>
       ${draft?.id === p.id ? draftHtml() : ''}${labels && rows.length ? labelsHtml() : ''}
-      <div class="card"><h3>서명 현황</h3><div class="gr-scroll"><table><thead><tr><th>학번</th><th>이름</th><th>서명</th><th>서명한 계정</th><th>열람 기록</th><th></th></tr></thead>
+      <div class="card gr-ways"><h3>로그인 없이 서명받기</h3>
+        <p class="muted">구글 계정이 없는 학생(순회학교 등)이나 한 번만 확인받을 때 씁니다. 로그인하는 학생은 지금처럼 그대로 서명할 수 있습니다.</p>
+        <div class="gr-way"><div><b>① 개인 확인번호</b> ${p.guest ? '<span class="pill mint">켜짐</span>' : '<span class="pill">꺼짐</span>'}
+            <p class="muted">학생마다 6자리 번호가 만들어집니다. 쪽지를 인쇄해 나눠 주면, 학생이 QR로 들어와 <b>학번 + 확인번호</b>로 자기 성적만 보고 서명합니다. 서명하면 그 번호는 다시 쓸 수 없고, 5번 틀리면 잠깁니다.</p></div>
+          <div class="dy-row"><button class="btn small ${p.guest ? 'ghost' : ''}" data-gr="guest">${p.guest ? '확인번호로 받기 끄기' : '확인번호로 받기 켜기'}</button>
+            ${p.guest ? '<button class="btn small" data-gr="show" data-id="slips">확인번호 쪽지 인쇄</button>' : ''}</div>
+          ${p.guest ? `<div class="gr-qr"><canvas id="gr_gqr" width="10" height="10" aria-label="확인번호로 들어오는 QR"></canvas><div><input id="gr_glink" readonly value="${esc(guestUrl(p.id))}" aria-label="확인번호로 들어오는 주소"><p class="muted">이 QR을 화면에 띄우거나 쪽지에 인쇄된 QR을 쓰면 됩니다. 주소만으로는 아무 성적도 보이지 않습니다.</p></div></div>` : ''}</div>
+        <div class="gr-way"><div><b>② 교실에서 이 기기로</b>
+            <p class="muted">이 기기(태블릿 · 노트북)를 돌려 가며 학생이 자기 이름을 눌러 성적을 보고 서명합니다. 번호를 나눠 줄 필요는 없지만, <b>다른 학생 이름을 누르면 그 성적이 보이므로 선생님이 지켜보는 자리에서만</b> 써 주세요. 끝낼 때는 아래에 정한 숫자를 넣어야 선생님 화면으로 돌아옵니다.</p></div>
+          <div class="dy-row"><input id="gr_kset" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="끝낼 때 쓸 숫자 (4자리 이상)" aria-label="끝낼 때 쓸 숫자"><button class="btn small" data-gr="kStart">교실 서명받기 시작</button></div></div></div>
+      <div class="card"><h3>서명 현황</h3><div class="gr-scroll"><table><thead><tr><th>학번</th><th>이름</th><th>서명</th><th>서명한 계정</th>${p.guest ? '<th>확인번호</th>' : ''}<th>열람 기록</th><th></th></tr></thead>
         <tbody>${rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td>
-          <td>${r.sign ? `<span class="pill mint">서명함</span> <span class="muted">${esc(r.signedAt)}</span>` : '<span class="pill">아직</span>'}</td><td class="muted">${esc((r.signedEmail ?? '').split('@')[0])}</td><td class="muted">${logText(r.log)}</td>
+          <td>${r.sign ? `<span class="pill mint">서명함</span> <span class="muted">${esc(r.signedAt)}</span>` : '<span class="pill">아직</span>'}</td><td class="muted">${esc((r.signedEmail ?? '').split('@')[0])}</td>${p.guest ? `<td class="gr-pass">${r.sign ? '<span class="muted">씀</span>' : `<b>${esc(r.pass ?? '-')}</b>${r.locked ? ' <span class="pill st-수정">잠김</span>' : ''} <button class="link" data-gr="passReset" data-id="${r.id}">새 번호</button>`}</td>` : ''}<td class="muted">${logText(r.log)}</td>
           <td class="gr-acts"><button class="link" data-gr="show" data-id="${r.id}">보기</button>${r.sign ? `<button class="link danger" data-gr="unsign" data-id="${r.id}">서명 지우기</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
         <p class="muted gr-logn">열람 기록: 학생이 연 횟수, 열어 둔 동안 <b>캡처 · 저장 단축키</b>를 누른 횟수(컴퓨터 자판만 알 수 있습니다), 열어 둔 채 다른 화면으로 넘어간 횟수입니다. 인쇄와 PDF 저장은 이 성적확인서를 올린 선생님만 할 수 있고, 학생 화면에는 그 버튼이 없습니다. 휴대전화의 캡처 버튼은 웹사이트가 알 수 없어 기록되지 않습니다.</p></div>
       ${cur.events?.length ? `<details class="card gr-events"><summary>최근 열람 기록 ${cur.events.length}줄</summary><div class="gr-scroll"><table><tbody>${cur.events.map((e) => `<tr><td class="muted">${esc(e.at)}</td><td>${esc(e.code)} ${esc(e.name)}</td>
           <td>${e.kind === 'key' ? '<span class="pill st-수정">캡처 · 저장 단축키</span>' : esc(KIND[e.kind] ?? e.kind)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      ${show === 'slips' ? `<div class="dy-row gr-printbar"><button class="btn" data-gr="print">확인번호 쪽지 인쇄</button><button class="btn ghost" data-gr="show" data-id="">접기</button></div>
+        <p class="muted">아직 서명하지 않은 학생 ${rows.filter((r) => !r.sign && r.pass).length}명의 쪽지입니다. 잘라서 본인에게만 나눠 주세요.</p>
+        <div class="sheets gr-sheets"><section class="sheet gr-slips">${rows.filter((r) => !r.sign && r.pass).map((r) => `<div class="gr-slip"><img class="gr-slipqr" alt="QR"><div><small>${esc(p.title)}</small><b>${esc(r.code)} ${esc(r.name)}</b><span>확인번호 <strong>${esc(r.pass)}</strong></span><small>QR로 들어가 학번과 확인번호를 넣으세요. 한 번만 쓸 수 있습니다.</small></div></div>`).join('')}</section></div>` : ''}
       ${shown.length ? `<div class="dy-row gr-printbar"><button class="btn" data-gr="print">${shown.length}장 인쇄 · PDF로 저장</button><button class="btn ghost" data-gr="show" data-id="">접기</button></div>
         <div class="sheets gr-sheets">${shown.map((r) => sheet(p, r)).join('')}</div>` : show ? '<div class="card"><p class="muted">보여 줄 성적확인서가 없어요.</p></div>' : ''}`;
   }
 
+  function kioskHtml() {
+    const p = cur.report, r = cur.rows.find((x) => x.id === kiosk.row);
+    if (!r) return `<div class="card"><h2>${esc(p.title)}</h2><p class="note gr-warn">자기 이름을 눌러 성적을 확인하고 서명해 주세요. <b>다른 사람의 이름은 누르지 않습니다.</b></p>
+        <div class="gr-klist">${cur.rows.map((x) => (x.sign ? `<span class="gr-kname done">${esc(x.code)} ${esc(x.name)} ✔</span>` : `<button class="gr-kname" data-gr="kPick" data-id="${x.id}">${esc(x.code)} ${esc(x.name)}</button>`)).join('')}</div>
+        <p class="muted">서명 ${cur.rows.filter((x) => x.sign).length}명 / 모두 ${cur.rows.length}명</p></div>
+      <div class="card gr-kexit"><label for="gr_kpin">선생님만 — 끝낼 때 쓸 숫자</label><div class="dy-row"><input id="gr_kpin" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><button class="btn small ghost" data-gr="kExit">서명받기 끝내기</button></div></div>`;
+    return `<div class="gr-timer"><span>🔓 <b id="gr_left">${left}</b>초 뒤에 닫힙니다</span><button class="btn small ghost" data-gr="kBack">내 것이 아니에요 · 닫기</button></div>
+      <div class="gr-guard"><div class="sheets gr-sheets">${sheet(p, r)}</div></div>
+      <div class="card gr-pad"><h3>학생 서명</h3><p class="muted"><b>${esc(r.name)}</b> 학생 본인이 성적과 평가 내용을 모두 읽었으면 아래 칸에 서명해 주세요. 저장한 뒤에는 고칠 수 없습니다.</p>
+        <canvas id="gr_canvas" width="900" height="450" aria-label="서명하는 칸"></canvas>
+        <div class="dy-row"><button class="btn ghost" data-gr="clear">다시 쓰기</button><button class="btn" data-gr="kSign" data-id="${r.id}">서명 저장</button></div></div>`;
+  }
+  const kClose = (why) => { clearInterval(timer); timer = null; if (kiosk) kiosk.row = null; if (root.isConnected) { draw(); if (why) toast(why); } };
+
   function draw() {
-    root.innerHTML = (B.role === 'student' ? studentHtml() : cur ? reportHtml() : listHtml()) + '<div class="dy-toast" id="gr-toast" role="status"></div>';
+    if (kiosk && !cur) kEnd();
+    document.body.classList.toggle('kiosk', !!kiosk);
+    root.innerHTML = (B.role === 'student' ? studentHtml() : kiosk ? kioskHtml() : cur ? reportHtml() : listHtml()) + '<div class="dy-toast" id="gr-toast" role="status"></div>';
     const cv = $('gr_canvas'); pad = cv ? signPad(cv) : null;
     cv?.addEventListener('pointerdown', more);   // 서명을 쓰는 동안에는 잠기지 않게
+    const gq = $('gr_gqr'); if (gq) drawQr(gq, guestUrl(cur.report.id), '학번 + 확인번호').then(() => { for (const im of root.querySelectorAll('.gr-slipqr')) im.src = gq.toDataURL('image/png'); }).catch(() => { gq.replaceWith('QR을 만들지 못했어요. 주소를 알려 주세요.'); });
     const q = $('gr_qr'); if (q) drawQr(q, shareUrl, '회현중 성적 확인').catch(() => { q.replaceWith('QR을 만들지 못했어요. 주소를 복사해 주세요.'); });
   }
 
@@ -299,6 +353,28 @@ export async function mountGrades(root, me) {
     view: (id) => { unlock(id); draw(); scrollTo(0, 0); },
     lock: () => lock('성적확인서를 잠갔어요'),
     clear: () => { pad?.clear(); more(); },
+    guest: () => { const on = !cur.report.guest; act(() => gr.guestOn(me, cur.report.id, on), on ? '확인번호를 만들었어요. 쪽지를 인쇄해 나눠 주세요' : '확인번호로 받기를 껐어요'); },
+    passReset: (id) => { const r = cur.rows.find((x) => x.id === id); if (sure(`${r.name} 학생에게 새 확인번호를 내줄까요?\n전에 나눠 준 번호는 쓸 수 없게 됩니다.`)) act(() => gr.passReset(me, id), '새 확인번호를 만들었어요'); },
+    kStart: () => {
+      const pin = $('gr_kset').value.trim();
+      if (!/^\d{4,8}$/.test(pin)) return toast('끝낼 때 쓸 숫자를 4자리 이상 적어 주세요 (학생이 모르는 숫자)');
+      kiosk = { pin, row: null }; show = null; draft = null; labels = false; sessionStorage.setItem(KK, JSON.stringify({ id: cur.report.id, pin })); draw(); scrollTo(0, 0);
+    },
+    kExit: () => { if ($('gr_kpin').value.trim() !== kiosk.pin) return toast('숫자가 맞지 않습니다. 선생님께 말씀드려 주세요'); kEnd(); act(async () => {}, '교실 서명받기를 끝냈어요'); },
+    kPick: (id) => {
+      const r = cur.rows.find((x) => x.id === id);
+      if (!sure(`${r.code} ${r.name} 학생 본인이 맞나요?\n다른 사람의 성적은 열면 안 됩니다.`)) return;
+      kiosk.row = id; left = 90; clearInterval(timer);
+      timer = setInterval(() => { if (!root.isConnected) return clearInterval(timer); if (--left <= 0) return kClose('시간이 지나 닫았어요'); const el = $('gr_left'); if (el) el.textContent = left; }, 1000);
+      draw(); scrollTo(0, 0);
+    },
+    kBack: () => kClose(),
+    kSign: (id) => {
+      if (!pad?.used()) return toast('서명 칸에 먼저 서명해 주세요');
+      if (!sure('이 서명을 저장할까요?\n저장한 뒤에는 고칠 수 없습니다.')) return;
+      const png = pad.png(); clearInterval(timer); timer = null; kiosk.row = null;
+      act(() => gr.signFor(me, id, png), '서명을 저장했어요. 다음 학생에게 넘겨 주세요').then(() => scrollTo(0, 0));
+    },
     sign: (id) => {
       if (!pad?.used()) return toast('서명 칸에 먼저 서명해 주세요');
       if (!sure('이 서명을 저장할까요?\n저장한 뒤에는 고칠 수 없습니다.')) return;
@@ -319,7 +395,7 @@ export async function mountGrades(root, me) {
     },
     cancel: () => { draft = null; draw(); },
     show: (id) => { show = id || null; draw(); if (show) root.querySelector('.gr-printbar')?.scrollIntoView({ behavior: 'smooth' }); },
-    print: () => print(`${cur.report.title}${show === 'all' ? '' : show === 'signed' ? '_서명한 학생' : '_' + (cur.rows.find((r) => r.id === show)?.name ?? '')}`),
+    print: () => print(`${cur.report.title}${show === 'all' ? '' : show === 'slips' ? '_확인번호 쪽지' : show === 'signed' ? '_서명한 학생' : '_' + (cur.rows.find((r) => r.id === show)?.name ?? '')}`),
     toggle: () => act(() => gr.setOpen(me, cur.report.id, !cur.report.open), cur.report.open ? '학생에게 숨겼어요' : '학생에게 보이게 했어요'),
     unsign: (id) => { const r = cur.rows.find((x) => x.id === id); if (sure(`${r.name} 학생의 서명을 지울까요?\n학생이 다시 서명할 수 있게 됩니다.`)) act(() => gr.unsign(me, id), '서명을 지웠어요'); },
     remove: () => { if (sure(`'${cur.report.title}' 을(를) 지울까요?\n학생 ${cur.rows.length}명의 성적과 서명이 모두 지워지고 되돌릴 수 없습니다.`)) { const id = cur.report.id; act(async () => { await gr.remove(me, id); cur = null; show = null; }, '지웠어요'); } },
@@ -328,7 +404,12 @@ export async function mountGrades(root, me) {
       const p = { ...rest, title: $('gr_title').value.trim(), subtitle: $('gr_sub').value.trim(), footer: $('gr_foot').value.trim(), year: Number($('gr_year').value) || B.year };
       if (!p.title) return toast('성적확인서 이름을 적어 주세요');
       let keep = null;
-      if (raw) {   // 엑셀: 지금 적은 학년 · IB 목표와 내 환산표로 학생별 성적표를 만든다
+      if (raw && draft.mode === 'kr') {   // 한국 교육과정 점수만
+        const grade = $('gr_grade').value.trim();
+        if (!/^[1-6]$/.test(grade)) return toast('학년을 숫자로 적어 주세요 (학번의 앞자리가 됩니다)');
+        delete p.mode; delete p.tables; p.cols = KR_COLS; p.note = ''; p.rows = krRows(raw, grade);
+      } else if (raw) {   // 엑셀: 지금 적은 학년 · IB 목표와 내 환산표로 학생별 성적표를 만든다
+        delete p.mode; p.cols = SCORE_COLS; p.note = NOTE_IB;
         const grade = $('gr_grade').value.trim(), goals = [...root.querySelectorAll('.gr-goal')].map((x) => x.value.trim());
         if (!/^[1-6]$/.test(grade)) return toast('학년을 숫자로 적어 주세요 (학번의 앞자리가 됩니다)');
         const tables = raw.areas.map((a, i) => Object.fromEntries(IBS.map((n) => [n, Number(root.querySelector(`.gr-amin[data-a="${i}"][data-ib="${n}"]`).value)])));
@@ -344,7 +425,7 @@ export async function mountGrades(root, me) {
         const areas = { ...conv.areas }; for (const [i, a] of raw.areas.entries()) { delete areas[a.name]; if (goals[i]) areas[a.name] = { max: a.max, min: tables[i] }; }
         keep = { goals: last({ ...conv.goals, ...Object.fromEntries(raw.areas.map((a, i) => [a.name, goals[i]])) }, 20), areas: last(areas, 12) };
       }
-      act(async () => { const id = await gr.save(me, p); if (keep) await gr.setConv(me, { max: conv.max, min: conv.min, ...keep }).catch(() => {}); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
+      act(async () => { const id = await gr.save(me, p); if (cur?.report?.guest) await gr.guestOn(me, id, true).catch(() => {}); if (keep) await gr.setConv(me, { max: conv.max, min: conv.min, ...keep }).catch(() => {}); draft = null; cur = { report: { id } }; show = null; }, `학생 ${p.rows.length}명의 성적을 올렸어요`);
     },
     saveConv: () => {
       const max = Number($('gr_cmax').value), min = Object.fromEntries([...root.querySelectorAll('.gr-cmin')].map((x) => [x.dataset.ib, Number(x.value)]));
@@ -358,6 +439,12 @@ export async function mountGrades(root, me) {
   if (B.role === 'student') guard();
   root.onclick = (e) => { const el = e.target.closest('[data-gr]'); if (el) acts[el.dataset.gr](el.dataset.id); };
   root.onchange = async (e) => {
+    if (e.target.id === 'gr_mode' && draft) {   // 성적 종류를 바꾸면 적던 제목 · 학년은 그대로 두고 화면만 다시 그린다
+      const sub = $('gr_sub').value.trim();
+      Object.assign(draft, { mode: e.target.value, title: $('gr_title').value, footer: $('gr_foot').value, year: Number($('gr_year').value) || draft.year, grade: $('gr_grade').value,
+        subtitle: sub === SUB_IB || sub === SUB_KR || !sub ? (e.target.value === 'kr' ? SUB_KR : SUB_IB) : sub });
+      localStorage.setItem('gr_mode', draft.mode); draw(); return;
+    }
     const input = e.target.closest('[data-gr-file]'); if (!input?.files?.[0]) return;
     try {
       const file = input.files[0];
@@ -365,9 +452,10 @@ export async function mountGrades(root, me) {
       if (/\.docx$/i.test(file.name)) parsed = await parseDocx(new Uint8Array(await file.arrayBuffer()));
       else {   // 수행평가 엑셀: 학생별 성적표는 올리기 직전에 만든다 (학년 · IB 목표를 고칠 수 있게)
         const raw = parseScoreTable(await readTable(file), file.name);
-        parsed = { raw, title: raw.title, subtitle: 'IB 성적 및 한국 교육과정 점수 안내', footer: '', cols: SCORE_COLS, rows: raw.students, grade: raw.grade, goals: raw.areas.map((a) => conv.goals[a.name] ?? a.goal),
+        const mode = localStorage.getItem('gr_mode') === 'kr' ? 'kr' : 'ib';
+        parsed = { raw, mode, title: raw.title, subtitle: mode === 'kr' ? SUB_KR : SUB_IB, footer: '', cols: SCORE_COLS, rows: raw.students, grade: raw.grade, goals: raw.areas.map((a) => conv.goals[a.name] ?? a.goal),
           tables: raw.areas.map((a) => { const old = conv.areas[a.name]; return old && Number(old.max) === a.max ? { ...scaleConv(conv, a.max), ...old.min } : scaleConv(conv, a.max); }),   // 지난번에 이 영역에 적은 환산 점수(만점이 같을 때) 또는 내 기본 환산표
-          note: '※ IB 점수는 한국 교육과정 영역 점수를 담당 선생님의 환산표에 따라 환산한 결과입니다.' };
+          note: NOTE_IB };
       }
       // 다시 올릴 때는 지금 제목 · 학년도를 그대로 두고 학생별 성적만 바꾼다
       draft = input.dataset.grFile ? { ...parsed, id: cur.report.id, title: cur.report.title, subtitle: cur.report.subtitle, footer: cur.report.footer, year: cur.report.year } : { ...parsed, year: B.year };

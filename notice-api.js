@@ -21,9 +21,11 @@ export const checkFile = (file) => {
   if (!EXTS.includes(extOf(file.name))) fail(`'${file.name}' 은 올릴 수 없는 종류의 파일입니다 (PDF · 한글 · 엑셀 · 워드 · 파워포인트 · 사진 · zip 만 됩니다)`);
   if (file.size > MAX_SIZE) fail(`'${file.name}' 이 너무 큽니다. 파일 하나는 20MB 까지 올릴 수 있습니다`);
 };
+export const LINK = /^https:\/\/[^\s<>"']+$/;
 const check = (p) => {
   if (!KINDS.includes(p.kind)) fail('종류를 골라 주세요');
   if (!p.title?.trim()) fail('제목을 적어 주세요');
+  if (p.link && !LINK.test(p.link)) fail('링크는 https:// 로 시작하는 주소만 넣을 수 있습니다');
   if (p.starts && p.ends && p.ends < p.starts) fail('끝나는 날이 시작하는 날보다 앞입니다');
 };
 
@@ -52,7 +54,7 @@ const demo = {
   },
   async save(me, p) {
     teacher(me); check(p); const s = load();
-    const row = { kind: p.kind, subject: (p.subject ?? '').trim(), title: p.title.trim(), body: p.body ?? '', grades: [...new Set(p.grades ?? [])].sort(), starts: p.starts || null, ends: p.ends || null, pinned: !!p.pinned };
+    const row = { kind: p.kind, subject: (p.subject ?? '').trim(), title: p.title.trim(), body: p.body ?? '', link: (p.link ?? '').trim(), grades: [...new Set(p.grades ?? [])].sort(), starts: p.starts || null, ends: p.ends || null, pinned: !!p.pinned };
     if (p.id) { const old = find(s, p.id); if (!can(me, old)) fail('올린 선생님만 고칠 수 있습니다'); Object.assign(old, row); save(s); return p.id; }
     const id = uid(); s.posts.push({ id, owner: 'me', by: me.name, at: today(), files: [], ...row }); save(s); return id;
   },
@@ -71,7 +73,7 @@ const demo = {
 const store = async () => (await client()).storage.from('notice');
 const real = {
   boot: () => rpc('nb_boot'),
-  save: (_, p) => { check(p); return rpc('nb_save', { p }); },
+  save: (_, p) => { check(p); return rpc('nb_save', { p: { ...p, link: (p.link ?? '').trim() } }); },
   async remove(_, id) { const paths = await rpc('nb_delete', { p_id: id }); if (paths?.length) await (await store()).remove(paths).catch(() => {}); },
   // 파일은 무작위 이름으로 올리고, 원래 이름은 표에만 적는다
   async addFile(_, id, file) {
