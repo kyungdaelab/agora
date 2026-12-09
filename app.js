@@ -18,6 +18,7 @@ import { mountLetters } from './letters.js';
 import { mountNotice } from './notice.js';
 import { newsFor, markSeen } from './news.js';
 import { makeBackup, saveBlob } from './backup.js';
+import { mountJournal, journalHome } from './journal.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -345,6 +346,8 @@ async function homeView(me) {
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   // 새 소식: 새로 올라온 알림 · 서명할 성적확인서. 누르면 그 방으로 가고 사라진다 (7일이 지나도 사라진다)
   const news = await newsFor(me).catch(() => []);
+  // 학생: 자기 반이 대상인 프로세스 저널을 맨 위에 카드로 보여 준다 (교과마다 하나)
+  const journals = await journalHome(me).catch(() => null);
   // 방 순서와 중요 표시: 관리자가 정해 둔 대로. 순서에 없는 방은 기본 순서로 뒤에 붙는다
   const set = await api.roomOrder().catch(() => ({})), saved = Array.isArray(set?.order) ? set.order : [], hot = Array.isArray(set?.hot) ? set.hot : [];
   const sorted = (list) => { const rank = (r) => { const i = list.indexOf(r.id); return i < 0 ? 1000 + ROOMS.indexOf(r) : i; }; return [...ROOMS].sort((a, b) => rank(a) - rank(b)); };
@@ -365,6 +368,7 @@ async function homeView(me) {
         h('span', { class: 'news-ico' }, x.icon), h('small', {}, x.label), h('b', {}, x.title), h('span', { class: 'news-sub' }, x.sub), h('span', { class: 'news-new' }, 'NEW'))),
       news.length > 3 && h('button', { class: 'link news-more', onclick: (e) => { document.querySelector('.news')?.classList.add('open'); e.currentTarget.remove(); } }, `${Math.min(news.length, 8) - 3}건 더 보기`),
       news.length > 8 && h('p', { class: 'muted news-item more' }, `외 ${news.length - 8}건은 학생 알림판에서 볼 수 있습니다.`)),
+    journals,
     admin && h('p', { class: 'section' }, `승인을 기다리는 선생님 ${waiting.length}명`),
     admin && h('div', { class: 'panel' },
       waiting.length === 0 ? h('div', { class: 'empty' }, '기다리는 신청이 없습니다.') : waiting.map((w) => h('div', { class: 'item' },
@@ -457,7 +461,7 @@ async function draw() {
     view = room ? roomView(me, room) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
-  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountSign, notice: mountNotice }[room?.id];
+  const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountSign, notice: mountNotice, journal: mountJournal }[room?.id];
   if (mount) mount(document.getElementById('room'), me);
 }
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });

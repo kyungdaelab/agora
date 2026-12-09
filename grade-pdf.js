@@ -75,18 +75,36 @@ function readPage(lines, n) {
   // 2. IB MYP 평가 (있을 때만): 기준 글자(A~D)의 가로 자리 순서대로 성취 수준 · 환산 점수를 짝짓는다
   if (i2 > 0 && i2 < i3) {
     const ib = lines.slice(i2 + 1, i3), find = (re) => ib.find((l) => re.test(flat(l.text)));
-    const crit = find(/^평가기준/), level = find(/^성취수준/), conv = find(/^환산점수/), total = find(/^환산합계/);
-    if (crit && level) {
-      // 기준 글자는 "A" 혼자 떨어져 있기도 하고 "A 조사하기" 처럼 이름과 붙어 있기도 하다
-      const letters = crit.parts.map((p, i) => ({ p, i })).filter(({ p }) => /^[A-D](\s|$)/.test(p.s));
-      const names = letters.map(({ p, i }, j) => `${p.s} ${join(crit.parts.slice(i + 1, letters[j + 1]?.i))}`.replace(/\s+/g, ' ').trim());
-      const from = (letters[0]?.p.x ?? 0) - 8, vals = (l) => (l ? l.parts.filter((p) => p.x >= from && (num(p.s) || p.s === '-')).map((p) => p.s) : []);
+    const level = find(/^성취수준/), conv = find(/^환산점수/), total = find(/^환산합계/);
+    // 기준 글자(A~D)는 "성취 수준" 줄 위에 있다. 칸이 두 줄이면("A 조사하기" 아래 "(체험 프로젝트)") "평가 기준" 글자와
+    // 높이가 달라 다른 줄이 되므로, 줄 이름에 기대지 않고 글자의 자리로 찾는다
+    const heads = level ? ib.filter((l) => l.y < level.y - 3) : [];
+    const letters = heads.flatMap((l) => l.parts.map((p, i) => ({ l, p, i })).filter(({ p }) => /^[A-D](\s|$)/.test(p.s))).sort((a, b) => a.p.x - b.p.x);
+    if (level && letters.length) {
+      const names = letters.map(({ l, p, i }) => { const next = l.parts.findIndex((q, k) => k > i && /^[A-D](\s|$)/.test(q.s)); return `${p.s} ${join(l.parts.slice(i + 1, next < 0 ? undefined : next))}`.replace(/\s+/g, ' ').trim(); });
+      // 숫자는 가장 가까운 줄 이름(성취 수준 · 환산 점수 · 환산 합계)의 값으로 본다. 칸 가운데에 놓여 줄 이름과 높이가 조금 달라도 된다
+      const from = letters[0].p.x - 12, rowsOf = [level, conv, total].filter(Boolean), got = new Map(rowsOf.map((r) => [r, []]));
+      for (const l of ib) for (const p of l.parts) {
+        if (p.x < from || !(num(p.s) || p.s === '-')) continue;
+        const near = rowsOf.reduce((a, r) => (Math.abs(r.y - l.y) < Math.abs(a.y - l.y) ? r : a));
+        if (Math.abs(near.y - l.y) <= 12) got.get(near).push(p);
+      }
+      const vals = (r) => (r ? got.get(r).sort((a, b) => a.x - b.x).map((p) => p.s) : []);
       const lv = vals(level), cv = vals(conv), each = (/\((\d+)\)/.exec(conv?.text ?? '') ?? [])[1] ?? '';
       names.forEach((nm, j) => items.push(['IB MYP', nm, lv[j] == null ? '' : `성취 수준 ${lv[j]}`, cv[j] == null ? '8' : each, cv[j] ?? lv[j] ?? '']));
       if (total) {
-        const sum = total.parts.at(-1).s, max = (/\((\d+)\s*점\s*만점/.exec(total.text) ?? [])[1] ?? '';
-        if (num(sum)) items.push(['IB MYP', '환산 합계', '', max, sum]);
-        const how = total.text.replace(/^환산\s*합계\s*\([^)]*\)\s*·?\s*/, '').replace(/\s*\d+$/, '').trim();
+        const sum = vals(total).at(-1), max = (/\((\d+)\s*점\s*만점/.exec(total.text) ?? [])[1] ?? '';
+        if (sum != null && num(sum)) items.push(['IB MYP', '환산 합계', '', max, sum]);
+        // 환산 방법 안내: "환산 합계" 줄과 그 아래로 이어지는 글 (합계 숫자는 뺀다)
+        const tail = [];
+        for (const l of ib.filter((x) => x.y >= total.y - 1)) {
+          if (l.text.startsWith('※')) { page.notes.push(l.text); continue; }
+          const t = join(l.parts.filter((p) => !(got.get(total).includes(p))));
+          if (t) tail.push(t);
+        }
+        let how = glue(tail).replace(/^환산\s*합계\s*/, '');
+        how = how.replace(/^\(?\s*\d+\s*점\s*만점\s*\)?\s*[·.,:]?\s*/, '').trim();
+        if (how.endsWith(')') && how.split(')').length > how.split('(').length) how = how.slice(0, -1).trim();   // 앞에서 여는 괄호를 떼어 냈으면 닫는 괄호도 뗀다
         if (how) page.notes.push('※ IB 환산: ' + how);
       }
     }

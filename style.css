@@ -349,6 +349,8 @@ dialog.ask .ask-row { display: flex; gap: 8px; justify-content: flex-end; }
 .gr-sheet .gr-part { margin: 4mm 0 1.5mm; font-size: 11pt; }
 .gr-sheet .gr-part + .gr-box, .gr-sheet .gr-score + .gr-note, .gr-sheet .gr-ib + .gr-note { margin-top: -1.5mm; }
 .gr-sheet .gr-kr .gr-in { display: none; }
+.dy .gr-subj { margin: 18px 0 2px; padding: 6px 10px; font-size: 15px; background: #eef4f0; border-left: 4px solid #b9c7bf; border-radius: 6px; }
+.dy .gr-subj .muted { font-weight: 400; font-size: 13px; }
 .gr-sheet .gr-ib th { width: 24%; } .gr-sheet .gr-ib td { text-align: center; }
 .gr-sheet .gr-ib tr:first-child td { font-weight: 700; background: #f3f6fa; }
 .gr-sheet .gr-ib tr.sum td, .gr-sheet .gr-ib tr.sum th { font-weight: 700; background: #f3f3f3; }
@@ -554,3 +556,31 @@ section.hero { position: relative; }
 .room.moving { border-style: dashed; min-height: 0; }
 .room.moving .foot { margin-top: 10px; flex-wrap: wrap; }
 @media (max-width: 640px) { .hero .aiep { position: static; display: flex; margin-top: 18px; text-align: center; align-items: center; } }
+
+/* ── 프로세스 저널 (journal.js) */
+.jn-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 0 0 22px; }
+.jn-card { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid var(--line); border-left: 5px solid #d9a441; border-radius: var(--radius); background: #fffaf0; color: inherit; text-decoration: none; }
+.jn-card:hover { border-color: #d9a441; }
+.jn-card small { color: var(--sub); font-size: 13px; }
+.jn-card b { font-size: 19px; }
+.jn-card .jn-state { margin-top: 6px; font-weight: 700; color: var(--accent); }
+.jn-card .jn-state.done { color: var(--sub); font-weight: 600; }
+.jn-card .jn-last { font-size: 13px; color: #6a5410; }
+.dy .jn-eyebrow { margin: 0 0 2px; font-size: 13px; color: var(--sub); }
+.dy .jn-guide { white-space: pre-wrap; }
+.dy .jn-entry { padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.dy .card.jn-entry { padding: 18px 20px; border: 1px solid var(--line); }
+.dy .jn-day { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.dy .jn-items { margin: 0 0 8px; }
+.dy .jn-items dt { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--sub); }
+.dy .jn-items dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dy .jn-fb { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); }
+.dy .jn-fb b { font-size: 13px; color: var(--accent); }
+.dy .jn-fb p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dy .jn-write textarea, .dy .jn-form textarea, .dy .jn-entry textarea { width: 100%; }
+.dy .jn-classes { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 6px 0; }
+.dy .jn-classes b { min-width: 3.5em; }
+.dy .jn-classes label.check { margin: 0; font-weight: 400; }
+.dy .jn-tabs { margin-bottom: 12px; flex-wrap: wrap; }
+.dy .jn-form label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0; font-weight: 400; cursor: pointer; }
+.dy .jn-form label.check input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }

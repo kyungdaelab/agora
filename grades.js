@@ -115,6 +115,26 @@ export function krRows(raw, grade) {
     return { code: `${grade}${st.cls}${String(st.num).padStart(2, '0')}`, name: st.name, team: '', items, boxes: [] };
   });
 }
+// 과목: 제목 맨 앞에 "[미술]" 처럼 적혀 있으면 그것, 없으면 제목 → 작은 제목 → 맨 아래 글에서 과목 이름을 찾는다. 못 찾으면 "그 밖"
+//   (서버에 과목 칸을 따로 두지 않는다. 올릴 때 과목을 적으면 제목 앞에 붙여 저장한다)
+const SUBJECTS = ['언어와 문학', '언어 습득', '개인과 사회', '기술·가정', '기술가정', '국어', '영어', '수학', '과학', '사회', '역사', '도덕', '음악', '미술', '체육', '정보', '한문', '일본어', '중국어', '진로', '보건', '환경', '디자인', '기술', '가정'];
+export const OTHER = '그 밖';
+export function subjectOf(rep) {
+  const tag = /^\s*\[([^\]]{1,20})\]/.exec(rep?.title ?? '');
+  if (tag) return tag[1].trim();
+  for (const text of [rep?.title, rep?.subtitle, rep?.footer]) {
+    let best = null;
+    for (const s of SUBJECTS) { const i = String(text ?? '').indexOf(s); if (i >= 0 && (!best || i < best.i)) best = { s, i }; }
+    if (best) return best.s === '기술가정' ? '기술·가정' : best.s;
+  }
+  return OTHER;
+}
+// 목록을 과목별로 묶는다: [[과목, [항목…]], …] 과목 이름 순, "그 밖"은 맨 뒤
+export function bySubject(list, repOf = (x) => x) {
+  const m = new Map();
+  for (const x of list) { const s = subjectOf(repOf(x)); if (!m.has(s)) m.set(s, []); m.get(s).push(x); }
+  return [...m].sort((a, b) => (a[0] === OTHER) - (b[0] === OTHER) || a[0].localeCompare(b[0], 'ko'));
+}
 // 성적확인서가 IB 성적을 담고 있는지 (칸 이름으로 안다)
 export const hasIb = (cols) => (cols ?? []).some((c) => /IB/i.test(c));
 
@@ -250,8 +270,9 @@ export async function mountGrades(root, me) {
     const r = B.mine.find((x) => x.id === openId);
     if (!r) return `<div class="card"><h2>내 성적확인서</h2><p class="muted">🔒 성적확인서는 잠겨 있습니다. 열면 <b>1분 뒤에 자동으로 다시 잠기니</b>, 다른 사람이 보지 않는 곳에서 열어 주세요. 잠긴 뒤에도 다시 열 수 있습니다.</p>
       <p class="note gr-warn">⚠️ 성적확인서를 <b>캡처하거나 사진으로 찍거나 다른 사람에게 보내면 안 됩니다.</b> 열어 본 시각과 횟수, 캡처 단축키를 누른 기록, 열어 둔 채 다른 화면으로 넘어간 기록이 남고 선생님이 확인합니다.</p>
-      ${B.mine.map((x) => `<div class="line gr-item"><div><b>${esc(x.report.title)}</b><div class="muted">${x.sign ? `서명함 · ${esc(x.signedAt)}` : '아직 서명하지 않았어요'}</div></div>
-      <button class="btn small" data-gr="view" data-id="${x.id}">${x.sign ? '열어 보기' : '열어서 확인하고 서명하기'}</button></div>`).join('')}</div>`;
+      ${bySubject(B.mine, (x) => x.report).map(([subj, list]) => { const todo = list.filter((x) => !x.sign).length; return `<h3 class="gr-subj">${esc(subj)} <span class="muted">${list.length}장</span>${todo ? ` <span class="pill st-수정">서명할 것 ${todo}장</span>` : ' <span class="pill mint">모두 서명함</span>'}</h3>
+      ${list.map((x) => `<div class="line gr-item"><div><b>${esc(x.report.title)}</b><div class="muted">${x.sign ? `서명함 · ${esc(x.signedAt)}` : '아직 서명하지 않았어요'}</div></div>
+      <button class="btn small" data-gr="view" data-id="${x.id}">${x.sign ? '열어 보기' : '열어서 확인하고 서명하기'}</button></div>`).join('')}`; }).join('')}</div>`;
     return `<div class="gr-timer"><span>🔓 <b id="gr_left">${left}</b>초 뒤에 다시 잠깁니다</span><button class="btn small ghost" data-gr="lock">지금 잠그기</button></div>
       <p class="note gr-warn">⚠️ 캡처 · 촬영 금지. 지금 열어 본 기록이 남았고, 캡처 단축키를 누르거나 다른 화면으로 넘어가면 바로 잠기며 그 기록도 선생님께 남습니다.</p>
       <div class="gr-guard"><div class="sheets gr-sheets">${sheet(r.report, r)}</div>
@@ -275,6 +296,7 @@ export async function mountGrades(root, me) {
           <td><input class="gr-goal" maxlength="40" placeholder="비우면 한국식 점수만" aria-label="${esc(a.name)} 의 IB 목표" value="${esc(draft.goals[i])}"></td>
           ${IBS.map((n) => `<td><input class="gr-amin" data-a="${i}" data-ib="${n}" type="number" min="0" max="${a.max}" step="0.5" aria-label="${esc(a.name)} IB ${n}점: 몇 점 이상" value="${draft.tables[i][n]}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
         <p class="muted">칸의 숫자는 "이 점수 이상이면 그 IB 점수"라는 뜻입니다. 가장 낮은 칸(IB 1)보다 점수가 낮으면 IB 0점입니다.</p></div>` : ''}
+      <label for="gr_subj">과목 <span class="muted">(학생 화면에서 과목별로 묶여 보입니다)</span></label><input id="gr_subj" maxlength="20" placeholder="예: 미술" value="${esc(subjectOf(draft) === OTHER ? '' : subjectOf(draft))}">
       <label for="gr_title">성적확인서 이름 (학생에게 보이는 제목)</label><input id="gr_title" maxlength="100" value="${esc(draft.title)}">
       <label for="gr_sub">작은 제목</label><input id="gr_sub" maxlength="200" value="${esc(draft.subtitle)}">
       <div class="row2"><div><label for="gr_year">학년도</label><input id="gr_year" type="number" value="${draft.year}"></div>
@@ -299,9 +321,9 @@ export async function mountGrades(root, me) {
         <div class="gr-qr"><canvas id="gr_qr" width="10" height="10" aria-label="성적 확인 QR"></canvas>
           <div><input id="gr_link" readonly value="${esc(shareUrl)}" aria-label="성적 확인 주소">
             <div class="dy-row"><button class="btn small" data-gr="copyLink">주소 복사</button><button class="btn small ghost" data-gr="saveQr">QR 그림 저장</button></div></div></div></div>
-      <div class="card"><h2>내가 올린 성적확인서</h2>${B.reports.map((p) => `<div class="line gr-item"><div><b>${esc(p.title)}</b> ${p.open ? '<span class="pill mint">학생에게 보임</span>' : '<span class="pill">숨김</span>'}
+      <div class="card"><h2>내가 올린 성적확인서</h2>${bySubject(B.reports).map(([subj, list]) => `<h3 class="gr-subj">${esc(subj)} <span class="muted">${list.length}개</span></h3>${list.map((p) => `<div class="line gr-item"><div><b>${esc(p.title)}</b> ${p.open ? '<span class="pill mint">학생에게 보임</span>' : '<span class="pill">숨김</span>'}
           <span class="pill">${hasIb(p.cols) ? 'IB + 한국 교육과정' : '한국 교육과정'}</span><div class="muted">${p.year}학년도 · 학생 ${p.rows}명 · 서명 ${p.signed}명${p.by ? ` · ${esc(p.by)}` : ''}</div></div>
-          <button class="btn small" data-gr="open" data-id="${p.id}">열기</button></div>`).join('') || '<p class="muted">아직 올린 성적확인서가 없어요.</p>'}</div>`;
+          <button class="btn small" data-gr="open" data-id="${p.id}">열기</button></div>`).join('')}`).join('') || '<p class="muted">아직 올린 성적확인서가 없어요.</p>'}</div>`;
   }
 
   // 영역 · 목표 고치기: 점수표의 줄마다 앞의 두 칸(한국 영역, IB 목표)에 적힌 글과 그 칸의 이름을 모든 학생에게 똑같이 바꾼다
@@ -427,6 +449,11 @@ export async function mountGrades(root, me) {
       const { raw, goals: _g, grade: _y, ...rest } = draft;
       const p = { ...rest, title: $('gr_title').value.trim(), subtitle: $('gr_sub').value.trim(), footer: $('gr_foot').value.trim(), year: Number($('gr_year').value) || B.year };
       if (!p.title) return toast('성적확인서 이름을 적어 주세요');
+      // 적은 과목이 제목 · 작은 제목에서 저절로 읽히지 않으면 제목 앞에 "[과목]" 으로 붙여 둔다
+      const subj = $('gr_subj').value.trim().replace(/[\[\]]/g, '');
+      if (!subj) return toast('과목을 적어 주세요 (예: 미술)');
+      if (subjectOf(p) !== subj) p.title = `[${subj}] ${p.title.replace(/^\s*\[[^\]]*\]\s*/, '')}`;
+      if (p.title.length > 100) return toast('성적확인서 이름이 너무 길어요. 조금 줄여 주세요');
       let keep = null;
       if (raw && draft.mode === 'kr') {   // 한국 교육과정 점수만
         const grade = $('gr_grade').value.trim();
