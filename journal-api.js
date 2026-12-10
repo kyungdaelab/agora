@@ -1,7 +1,18 @@
 // 프로세스 저널("훌륭한 실패")의 자료를 읽고 쓰는 곳. 화면(journal.js)은 여기 함수만 부른다.
 //   연습 모드: 이 브라우저에만 저장 (꾸며 낸 예시 저널 · 학생)
-//   실제 서버: db/0030_journal.sql 의 jn_… 함수
-import { DEMO, rpc } from './api.js';
+//   실제 서버: db/0030_journal.sql · 0031_journal_files.sql 의 jn_… 함수
+//   사진 · 영상: 저널을 만든 선생님의 구글 드라이브에 저장한다 (서버 함수 journal-drive 를 거친다. 브라우저는 드라이브 열쇠를 받지 않는다)
+import { DEMO, rpc, client } from './api.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+// 구글 드라이브 연결을 마치고 돌아온 주소(?code=…&state=jn.…)를 기억해 두고, 주소를 깨끗이 한 뒤 저널 방을 연다
+{
+  const q = new URLSearchParams(location.search), st = q.get('state') ?? '';
+  if (st.startsWith('jn.')) {
+    sessionStorage.setItem('jn_drive_back', JSON.stringify({ code: q.get('code') ?? '', state: st, error: q.get('error') ?? '' }));
+    history.replaceState(null, '', location.pathname + '#/room/journal');
+  }
+}
 
 const KEY = 'sr_journal';
 const fail = (m) => { throw new Error(m); };
@@ -14,6 +25,34 @@ export const DEF_TITLE = '훌륭한 실패';
 // 학번 → 반: 번호 두 자리를 뺀 앞부분 (3학년 3반 1번 = 3301 → '33')
 export const clsOf = (code) => { const c = String(code ?? ''); return c.slice(0, Math.max(c.length - 2, 1)); };
 export const clsName = (k) => (String(k).length >= 2 ? `${String(k)[0]}학년 ${Number(String(k).slice(1))}반` : `${k}학년`);
+
+// ───────── 사진 · 영상
+const MB = 1048576, EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', pdf: 'application/pdf' };
+export const MAX_FILES = 10;
+export const mimeOf = (file) => file.type || EXT[String(file.name).split('.').pop().toLowerCase()] || '';
+export const kindOf = (mime) => (mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : mime === 'application/pdf' ? 'pdf' : '');
+export const sizeText = (n) => (n >= MB ? `${(n / MB).toFixed(n >= 10 * MB ? 0 : 1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+// 올릴 수 없는 파일이면 그 까닭을 돌려준다 (서버도 같은 것을 다시 확인한다)
+export const fileProblem = (file) => {
+  const k = kindOf(mimeOf(file)), max = { image: 25, video: 500, audio: 100, pdf: 25 }[k];
+  if (!k) return '사진 · 영상 · 소리 · PDF 파일만 올릴 수 있어요';
+  if (!file.size) return '빈 파일은 올릴 수 없어요';
+  if (file.size > max * MB) return `파일이 너무 큽니다 (${{ image: '사진', video: '영상', audio: '소리', pdf: 'PDF' }[k]}은 ${max}MB 까지)`;
+  return '';
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 서버 함수 journal-drive 부르기. raw 면 응답을 그대로 돌려준다(파일 내용)
+async function drive(body, raw) {
+  const { data } = await (await client()).auth.getSession();
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/journal-drive`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session?.access_token ?? SUPABASE_KEY}` } }).catch(() => null);
+  if (!res) fail('서버에 연결하지 못했어요. 잠시 뒤 다시 해 보세요');
+  if (!res.ok) fail((await res.json().catch(() => ({}))).error || (res.status === 404 ? '사진 · 영상 기능이 아직 서버에 설치되지 않았어요 (서버 함수 journal-drive)' : '서버에서 문제가 생겼어요. 잠시 뒤 다시 해 보세요'));
+  return raw ? res : res.json();
+}
+const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
+// 구글에서 돌아왔는지 (한 번 읽으면 지워진다)
+export const driveBack = () => { const b = JSON.parse(sessionStorage.getItem('jn_drive_back') || 'null'); sessionStorage.removeItem('jn_drive_back'); return b; };
 
 const check = (p) => {
   if (!p.subject?.trim() || p.subject.trim().length > 30) fail('교과를 1 ~ 30자로 적어 주세요');
@@ -34,7 +73,11 @@ const seed = () => {
     { id: uid(), book: art.id, student: 'c3201', day: shift(t, -1), items: items(art, ['작가 노트를 썼다', '', '글이 너무 짧게 끝났다', '친구에게 읽어 달라고 하기']), feedback: '', feedbackAt: null, feedbackBy: '' },
   ] };
 };
-const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed();
+const DEMO_DRIVE = { email: 'teacher@example.com', folder: '' };
+const load = () => { const s = JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed(); if (!('drive' in s)) s.drive = DEMO_DRIVE; return s; };
+const blobs = new Map();          // 연습 모드에서 올린 파일 (새로 고치면 사라진다)
+const driveOn = (s, b) => (b.owner === 'me' ? !!s.drive : true);
+const fileOf = (s, id) => { for (const e of s.entries) { const f = (e.files ?? []).find((x) => x.id === id); if (f) return { e, f }; } fail('파일을 찾을 수 없습니다'); };
 const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
 const can = (me, b) => me.kind === 'teacher' && (me.role === 'admin' || b.owner === 'me');
 const find = (s, id) => s.books.find((b) => b.id === id) ?? fail('저널을 찾을 수 없습니다');
@@ -45,7 +88,7 @@ const meStudent = (s, me) => {   // 연습 학생을 명단에 넣어 둔다
   return st;
 };
 const targeted = (b, code) => !b.classes.length || b.classes.includes(clsOf(code));
-const pub = ({ book, student, ...e }) => e;
+const pub = ({ book, student, ...e }) => ({ ...e, files: e.files ?? [] });
 
 const demo = {
   async boot(me) {
@@ -53,12 +96,12 @@ const demo = {
     if (me.kind === 'teacher') {
       save(s);
       const keys = {}; for (const x of s.students) keys[clsOf(x.code)] = (keys[clsOf(x.code)] ?? 0) + 1;
-      return { role: 'teacher', today: today(), classes: Object.keys(keys).sort().map((key) => ({ key, n: keys[key] })),
+      return { role: 'teacher', today: today(), drive: s.drive, classes: Object.keys(keys).sort().map((key) => ({ key, n: keys[key] })),
         books: s.books.filter((b) => me.role === 'admin' || b.owner === 'me').map(({ owner, ...b }) => { const es = s.entries.filter((e) => e.book === b.id);
-          return { ...b, mine: owner === 'me', entries: es.length, waiting: es.filter((e) => !e.feedback).length, writers: new Set(es.map((e) => e.student)).size }; }) };
+          return { ...b, mine: owner === 'me', drive: driveOn(s, { owner }), entries: es.length, waiting: es.filter((e) => !e.feedback).length, writers: new Set(es.map((e) => e.student)).size }; }) };
     }
     const st = meStudent(s, me); save(s);
-    return { role: 'student', today: today(), books: s.books.map(({ owner, classes, open, ...b }) => ({ ...b, can: open && targeted({ classes }, st.code),
+    return { role: 'student', today: today(), books: s.books.map(({ owner, classes, open, ...b }) => ({ ...b, can: open && targeted({ classes }, st.code), drive: driveOn(s, { owner }),
       entries: s.entries.filter((e) => e.book === b.id && e.student === st.id).sort((a, c) => c.day.localeCompare(a.day)).map(pub) })).filter((b) => b.can || b.entries.length) };
   },
   async saveBook(me, p) {
@@ -89,14 +132,76 @@ const demo = {
     if (!b.open || !targeted(b, st.code)) fail('지금은 이 저널을 쓸 수 없어요');
     if (day > t || day < shift(t, -14)) fail('오늘부터 2주 전까지의 날짜만 쓸 수 있어요');
     const items = b.fields.map((label, i) => ({ label, text: (texts[i] ?? '').trim().slice(0, 2000) }));
-    if (!items.some((x) => x.text)) fail('한 칸 이상 적어 주세요');
     const old = s.entries.find((e) => e.book === bookId && e.student === st.id && e.day === day);
+    if (!items.some((x) => x.text) && !old?.files?.length) fail('한 칸 이상 적거나 사진 · 영상을 올려 주세요');
     if (old) old.items = items; else s.entries.push({ id: uid(), book: bookId, student: st.id, day, items, feedback: '', feedbackAt: null, feedbackBy: '' });
     save(s);
+  },
+  async driveOn(me) { if (me.kind !== 'teacher') fail('선생님만 연결할 수 있습니다'); const s = load(); s.drive = DEMO_DRIVE; save(s); return true; },
+  async driveFinish() {},
+  async driveOff() { const s = load(); s.drive = null; save(s); },
+  async upload(me, bookId, day, file, onProgress = () => {}) {
+    const s = load(), st = meStudent(s, me), b = find(s, bookId), t = today(), bad = fileProblem(file);
+    if (!b.open || !targeted(b, st.code)) fail('지금은 이 저널을 쓸 수 없어요');
+    if (!driveOn(s, b)) fail('선생님이 아직 구글 드라이브를 연결하지 않아 파일을 올릴 수 없어요');
+    if (day > t || day < shift(t, -14)) fail('오늘부터 2주 전까지의 날짜만 쓸 수 있어요');
+    if (bad) fail(bad);
+    let e = s.entries.find((x) => x.book === bookId && x.student === st.id && x.day === day);
+    if ((e?.files?.length ?? 0) >= MAX_FILES) fail(`하루 기록에는 파일을 ${MAX_FILES}개까지 올릴 수 있어요`);
+    for (const p of [0.3, 0.7, 1]) { await sleep(150); onProgress(p); }
+    if (!e) s.entries.push(e = { id: uid(), book: bookId, student: st.id, day, items: b.fields.map((label) => ({ label, text: '' })), feedback: '', feedbackAt: null, feedbackBy: '' });
+    const f = { id: uid(), name: `${day} ${file.name}`, size: file.size, mime: mimeOf(file) };
+    (e.files ??= []).push(f); blobs.set(f.id, file); save(s); return f;
+  },
+  async thumb(_, id) { const b = blobs.get(id); return b && kindOf(mimeOf(b)) === 'image' ? b : null; },
+  async fileBlob(_, id) { const { f } = fileOf(load(), id), b = blobs.get(id) ?? fail('연습 모드에서는 화면을 새로 고치면 올린 파일이 사라져요. 다시 올려 보세요'); return { name: f.name, blob: b }; },
+  async fileLink() { return ''; },
+  async removeFile(me, id) {
+    const s = load(), { e } = fileOf(s, id);
+    if (!(can(me, find(s, e.book)) || (me.kind === 'student' && e.student === 'c' + me.code && e.day >= shift(today(), -14)))) fail('지울 수 없는 파일입니다');
+    e.files = e.files.filter((x) => x.id !== id); blobs.delete(id); save(s);
   },
 };
 
 const real = {
+  // 선생님: 구글 화면으로 갔다가 돌아온다 (돌아오면 driveBack → driveFinish)
+  async driveOn() { const { url } = await drive({ action: 'auth_url', redirect_uri: redirectUri() }); location.href = url; return false; },
+  driveFinish: (_, back) => drive({ action: 'connect', code: back.code, state: back.state, redirect_uri: redirectUri() }),
+  driveOff: () => drive({ action: 'disconnect' }),
+  // 올릴 자리를 서버가 만들어 주면 브라우저가 구글에 직접 올린다 (조각으로 나눠 보내고, 끊기면 이어서 보낸다)
+  async upload(_, bookId, day, file, onProgress = () => {}) {
+    const bad = fileProblem(file); if (bad) fail(bad);
+    const { upload_id, url, chunk } = await drive({ action: 'upload_start', book_id: bookId, day, name: file.name, size: file.size, mime: mimeOf(file) });
+    let offset = 0, driveId = '', stumbles = 0;
+    while (!driveId) {
+      const end = Math.min(offset + chunk, file.size);
+      let res = null;
+      try { res = await fetch(url, { method: 'PUT', headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${file.size}` }, body: file.slice(offset, end) }); } catch { /* 연결이 끊김: 아래에서 어디까지 올라갔는지 묻는다 */ }
+      if (res?.status === 308) { offset = end; stumbles = 0; }
+      else if (res?.ok) { driveId = (await res.json().catch(() => ({}))).id ?? ''; if (!driveId) break; }
+      else if (res && res.status >= 400 && res.status < 500) fail('올리기 시간이 지났거나 거절되었어요. 처음부터 다시 올려 주세요');
+      else {
+        if (++stumbles > 6) fail('인터넷이 자꾸 끊겨 올리지 못했어요. 연결을 확인하고 다시 올려 주세요');
+        await sleep(1000 * stumbles);
+        const st = await drive({ action: 'upload_status', upload_id });
+        if (st.done) driveId = st.drive_id; else offset = st.next;
+      }
+      onProgress(Math.min(0.99, offset / file.size));
+    }
+    const saved = await drive({ action: 'upload_done', upload_id, drive_id: driveId });
+    onProgress(1);
+    return saved;
+  },
+  async thumb(_, id) { try { return await (await drive({ action: 'thumb', file_id: id }, true)).blob(); } catch { return null; } },
+  async fileBlob(_, id, onProgress = () => {}) {
+    const res = await drive({ action: 'download', file_id: id }, true);
+    const total = Number(res.headers.get('x-file-size')) || 0, name = decodeURIComponent(res.headers.get('x-file-name') || '파일');
+    const reader = res.body.getReader(), parts = [];
+    for (let got = 0; ;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) onProgress(Math.min(1, got / total)); }
+    return { name, blob: new Blob(parts, { type: res.headers.get('content-type') || 'application/octet-stream' }) };
+  },
+  fileLink: async (_, id) => (await drive({ action: 'link', file_id: id })).url,
+  removeFile: (_, id) => drive({ action: 'delete', file_id: id }),
   boot: () => rpc('jn_boot'),
   saveBook: (_, p) => { check(p); return rpc('jn_save_book', { p: { ...p, fields: p.fields.map((x) => x.trim()).filter(Boolean) } }); },
   removeBook: (_, id) => rpc('jn_delete_book', { p_id: id }),
