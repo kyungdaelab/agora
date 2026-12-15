@@ -28,13 +28,21 @@ export const MAX_PHOTO_SLOTS = 10, MAX_VIDEO_SLOTS = 4;
 export const newKey = (prefix) => prefix + Math.random().toString(36).slice(2, 8);
 export const VIDEO_MAX = 300 * MB;
 const labelOf = (name) => String(name).replace(/[\\/:*?"<>|\s·]/g, '').slice(0, 30);
-export const videoMime = (file) => file.type || { mp4: 'video/mp4', mov: 'video/quicktime' }[String(file.name).split('.').pop().toLowerCase()] || '';
+// 영상 칸에는 영상(mp4 · mov), 음악(mp3 · m4a · wav) 파일과 링크(유튜브 등)를 낼 수 있다
+const MEDIA = ['video/mp4', 'video/quicktime', 'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/wav', 'audio/x-wav', 'audio/wave'];
+export const MEDIA_ACCEPT = 'video/mp4,video/quicktime,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp4,.mov,.mp3,.m4a,.wav';
+export const videoMime = (file) => (MEDIA.includes(file.type) ? file.type : { mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' }[String(file.name).split('.').pop().toLowerCase()] || file.type || '');
+export const isLink = (f) => f.mime === 'link';
+export const isAudio = (f) => String(f.mime).startsWith('audio/');
+export const urlProblem = (url) => (/^https:\/\/[^\s<>"'`]{4,490}$/.test(url) ? '' : 'https:// 로 시작하는 주소를 붙여 넣어 주세요');
+// 유튜브 주소면 화면 안에서 바로 볼 수 있는 주소로 바꾼다 (아니면 빈 글자)
+export const youtubeEmbed = (url) => { const m = /^https:\/\/(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(url); return m ? `https://www.youtube-nocookie.com/embed/${m[1]}` : ''; };
 // 올릴 수 없는 파일이면 그 까닭 (서버도 같은 것을 다시 확인한다)
 export const problem = (video, file) => {
   if (!file.size) return '빈 파일은 올릴 수 없어요';
   if (video) {
-    if (!['video/mp4', 'video/quicktime'].includes(videoMime(file))) return '영상은 mp4 · mov 파일만 올릴 수 있어요';
-    if (file.size > VIDEO_MAX) return '영상은 300MB 까지 올릴 수 있어요. 720p 로 다시 찍거나 길이를 줄여 주세요';
+    if (!MEDIA.includes(videoMime(file))) return '영상(mp4 · mov)이나 음악(mp3 · m4a · wav) 파일만 올릴 수 있어요';
+    if (file.size > VIDEO_MAX) return '한 파일은 300MB 까지 올릴 수 있어요. 720p 로 다시 찍거나 길이를 줄여 주세요';
   } else {
     if (!(file.type || '').startsWith('image/') && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)) return '사진 파일만 올릴 수 있어요';
     if (file.size > 25 * MB) return '사진은 25MB 까지 올릴 수 있어요';
@@ -142,6 +150,15 @@ const demo = {
     return { name: f.name, blob: blobs.get(id) ?? fail('연습 모드에서는 화면을 새로 고치면 올린 파일이 사라져요. 다시 올려 보세요') };
   },
   async play() { return { url: '', why: '' }; },        // 연습 모드: 화면 안에서 바로 재생
+  async addLink(me, bookId, kind, url, at = {}) {
+    const s = load(), b = bookOf(bookId), bad = urlProblem(url.trim()); if (bad) fail(bad);
+    if (!cfgOf(s, bookId).videos.some((x) => x.key === kind)) fail('링크는 영상 칸에만 붙일 수 있어요');
+    let cls, grp, by;
+    if (staff(me, b)) { if (!at.cls || !at.grp) fail('반과 모둠을 골라 주세요'); cls = at.cls; grp = Number(at.grp); by = me.name + ' 선생님'; }
+    else { const m = stu(me, s, bookId); if (m.grp == null) fail('먼저 모둠을 골라 주세요'); cls = m.cls; grp = m.grp; by = m.name; }
+    s.videos.push({ id: uid(), book: bookId, kind, cls, grp, by, size: 0, mime: 'link', name: url.trim(), at: today() + ' ' + new Date().toTimeString().slice(0, 5) }); save(s);
+  },
+  async removeLink(me, id) { const s = load(), f = fileOf(s, 'video', id); if (!staff(me, bookOf(f.book))) fail('링크는 선생님만 지울 수 있습니다'); s.videos = s.videos.filter((x) => x.id !== id); save(s); },
   async link() { return ''; },
   async remove(me, kindT, id) {
     const s = load(), f = fileOf(s, kindT, id), b = bookOf(f.book);
@@ -192,6 +209,9 @@ const real = {
     return { name, blob: new Blob(parts, { type: res.headers.get('content-type') || 'application/octet-stream' }) };
   },
   play: (_, id) => drive({ action: 'unit_play', file_id: id }),
+  addLink: (_, bookId, kind, url, at = {}) => rpc('jn_unit_link', { p_book: bookId, p_kind: kind, p_url: url.trim(), p_cls: at.cls ?? null, p_grp: at.grp ? Number(at.grp) : null })
+    .catch((e) => { throw /schema cache|jn_unit_link/.test(e?.message ?? '') ? new Error('서버에 0035_journal_unit_link.sql 을 아직 실행하지 않아 링크를 붙일 수 없습니다') : e; }),
+  removeLink: (_, id) => rpc('jn_unit_link_delete', { p_id: id }),
   link: async (_, kindT, id) => (await drive({ action: 'link', unit: kindT, file_id: id })).url,
   remove: (_, kindT, id) => drive({ action: 'delete', unit: kindT, file_id: id }),
   photoNote: (_, id, note) => rpc('jn_unit_photo_note', { p_id: id, p_note: note }),

@@ -3,7 +3,7 @@
 //   선생님: 설정(단원 이름 · 모둠 수 · 무엇을 낼지) · 모둠 구성 / 제출물 보기 · 피드백 · 영상 올리기 / 관찰 기록(저널을 만든 선생님만, 학생에게 보이지 않음)
 //   무엇을 낼지(사진 칸 · 영상 칸 · 역할 목록)는 선생님이 정한다: D.unit.cfg (db/0034)
 //   저널 화면(journal.js)이 mountUnit 을 불러 자기 화면 안에 그린다. 기존 저널 기록은 건드리지 않는다
-import { un, shrink, problem, DEFAULT_CFG, MAX_PHOTO_SLOTS, MAX_VIDEO_SLOTS, newKey, VIDEO_MAX } from './unit-api.js';
+import { un, shrink, problem, DEFAULT_CFG, MAX_PHOTO_SLOTS, MAX_VIDEO_SLOTS, newKey, VIDEO_MAX, MEDIA_ACCEPT, isLink, isAudio, urlProblem, youtubeEmbed } from './unit-api.js';
 import { clsName, sizeText } from './journal-api.js';
 import { sure } from './ask.js';
 
@@ -52,12 +52,18 @@ export async function mountUnit(el, me, bookId, toast) {
     try {
       const { blob } = await un.blob(me, kindT, id, (p) => { const w = st.stage.querySelector('.jn-wait'); if (w) w.textContent = `불러오는 중… ${Math.round(p * 100)}%`; });
       if (st.closed) return; st.url = URL.createObjectURL(blob);
-      st.stage.innerHTML = kindT === 'video' ? `<video src="${st.url}" controls playsinline autoplay></video>` : `<img src="${st.url}" alt="">`;
+      st.stage.innerHTML = kindT !== 'video' ? `<img src="${st.url}" alt="">` : blob.type.startsWith('audio/') ? `<audio src="${st.url}" controls autoplay></audio>` : `<video src="${st.url}" controls playsinline autoplay></video>`;
     } catch (e) { st.stage.innerHTML = `<p class="note">${esc(e.message ?? e)}</p>`; }
   }
   function viewPhoto(id) { const f = D.photos.find((x) => x.id === id); if (f) inPage(dialog(f.name), 'photo', id); }
   async function playVideo(id) {
     const f = D.videos.find((x) => x.id === id); if (!f) return;
+    if (isLink(f)) {      // 링크: 유튜브는 화면 안에서, 그 밖에는 새 창으로
+      const st = dialog('참고 링크 · 음악'), yt = youtubeEmbed(f.name);
+      st.stage.innerHTML = `${yt ? `<iframe class="un-player" src="${esc(yt)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>` : ''}
+        <p class="un-url">${esc(f.name)}</p><a class="btn small ghost" href="${esc(f.name)}" target="_blank" rel="noopener noreferrer">새 창에서 열기 ↗</a>`;
+      return;
+    }
     const st = dialog(`${f.name} · ${sizeText(f.size)}`);
     let r = { url: '', why: '' }; try { r = await un.play(me, id); } catch (e) { r = { url: '', why: e.message ?? String(e) }; }
     if (st.closed) return;
@@ -110,15 +116,32 @@ export async function mountUnit(el, me, bookId, toast) {
         <small class="muted">${esc(p.by)} · ${esc(p.at)} · ${sizeText(p.size)}</small>
         ${mine ? `<span class="un-pbtn"><label class="link un-swap">교체<input type="file" accept="image/*" data-swap="${esc(p.id)}" data-kind="${esc(p.kind)}"></label><button type="button" class="link" data-un="delPhoto" data-id="${esc(p.id)}">지우기</button></span>`
           : staff ? `<span class="un-pbtn"><button type="button" class="link" data-un="delPhoto" data-id="${esc(p.id)}">지우기</button></span>` : ''}</div></div>`;
-  const videoBlock = (k, list, staff, slot, canUp) => { const [top, ...old] = list;
+  // 영상 칸에 낸 것 한 줄: 영상 · 음악 파일은 재생, 링크는 열기
+  const mediaRow = (x, first, staff) => `<div class="un-video"><button type="button" class="btn small${first ? '' : ' ghost'}" data-un="play" data-id="${esc(x.id)}">${isLink(x) ? '🔗 링크 열기' : isAudio(x) ? '♪ 음악 듣기' : first ? '▶ 대표 영상 재생' : '▶ 재생'}</button>
+      <small class="muted un-url">${isLink(x) ? esc(x.name) : `${esc(x.name)} · ${sizeText(x.size)}`} · ${esc(x.by)} · ${esc(x.at)}</small>${staff ? `<button type="button" class="link" data-un="delVideo" data-id="${esc(x.id)}">지우기</button>` : ''}</div>`;
+  // 올린 파일은 가장 최근 것이 대표(이전 것은 '이전 버전'). 링크는 참고 자료라 따로 모아 보여 준다
+  const videoBlock = (k, list, staff, slot, canUp) => { const [top, ...old] = list.filter((x) => !isLink(x)), links = list.filter(isLink);
     return `<div class="un-kind"><h3>${esc(k.name)} <span class="pill">모둠</span></h3>${k.tip ? `<p class="muted">${esc(k.tip)}</p>` : ''}
-      ${top ? `<div class="un-video"><button type="button" class="btn small" data-un="play" data-id="${esc(top.id)}">▶ 대표 영상 재생</button>
-          <small class="muted">${esc(top.name)} · ${sizeText(top.size)} · ${esc(top.by)} · ${esc(top.at)}</small>${staff ? `<button type="button" class="link" data-un="delVideo" data-id="${esc(top.id)}">지우기</button>` : ''}</div>` : '<p class="muted">아직 올린 영상이 없어요.</p>'}
-      ${old.length ? `<details class="un-old"><summary>이전 버전 ${old.length}개</summary>${old.map((x) => `<div class="un-video"><button type="button" class="btn small ghost" data-un="play" data-id="${esc(x.id)}">▶ 재생</button>
-          <small class="muted">${esc(x.name)} · ${sizeText(x.size)} · ${esc(x.by)} · ${esc(x.at)}</small>${staff ? `<button type="button" class="link" data-un="delVideo" data-id="${esc(x.id)}">지우기</button>` : ''}</div>`).join('')}</details>` : ''}
-      ${canUp ? `<div class="dy-row"><label class="btn ghost small jn-pick">${top ? '새 영상으로 다시 올리기' : '+ 영상 고르기'}<input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" data-pick="${esc(k.key)}" data-slot="${esc(slot)}"></label></div>` : ''}
+      ${top ? mediaRow(top, true, staff) : '<p class="muted">아직 올린 파일이 없어요.</p>'}
+      ${old.length ? `<details class="un-old"><summary>이전 버전 ${old.length}개</summary>${old.map((x) => mediaRow(x, false, staff)).join('')}</details>` : ''}
+      ${links.length ? `<p class="un-sub"><b>참고 링크 · 음악</b> <span class="muted">${links.length}개</span></p>${links.map((x) => mediaRow(x, false, staff)).join('')}` : ''}
+      <div class="dy-row un-add">${canUp ? `<label class="btn ghost small jn-pick">${top ? '새 파일로 다시 올리기' : '+ 영상 · 음악 파일 고르기'}<input type="file" accept="${MEDIA_ACCEPT}" data-pick="${esc(k.key)}" data-slot="${esc(slot)}"></label>` : ''}
+        <button type="button" class="btn ghost small" data-un="link" data-id="${esc(k.key)}">🔗 참고 링크 · 음악 붙이기</button></div>
       ${upBox(slot)}</div>`; };
-  const VIDEO_HINT = `<p class="note">형식 <b>mp4 · mov</b>, 한 파일 <b>${Math.round(VIDEO_MAX / 1048576)}MB</b> 까지. <b>가로로 세워 720p로 찍으면 빨리 올라가요.</b> 올리는 동안 이 화면을 닫지 마세요. 다시 올려도 이전 영상은 '이전 버전'으로 남아요.</p>`;
+  const VIDEO_HINT = `<p class="note">우리 모둠이 찍은 <b>영상</b>(mp4 · mov)이나 <b>음악</b>(mp3 · m4a · wav)은 <b>파일로</b> 올려요. 한 개에 <b>${Math.round(VIDEO_MAX / 1048576)}MB</b> 까지. <b>가로로 세워 720p로 찍으면 빨리 올라가요.</b> 올리는 동안 이 화면을 닫지 마세요. 다시 올려도 이전 것은 '이전 버전'으로 남아요.<br><b>참고한 유튜브 영상</b>이나 <b>공연에 쓸 음악</b>은 [참고 링크 · 음악 붙이기]로 주소만 붙여요.</p>`;
+  // 링크를 적는 창 (브라우저 기본 입력 창은 쓰지 않는다)
+  function askLink(kind) {
+    const d = document.createElement('dialog'); d.className = 'ask';
+    d.innerHTML = `<p><b>참고 링크 · 음악 붙이기</b></p><p class="muted">참고한 유튜브 영상이나 공연에 쓸 음악의 주소를 붙여요. 유튜브에서 [공유] → [링크 복사]를 한 뒤 아래에 붙여 넣으면 돼요. 우리 모둠이 직접 찍은 영상은 링크가 아니라 파일로 올려요.</p>
+      <input type="url" class="un-linkin" placeholder="https://" maxlength="500" style="width:100%; box-sizing:border-box"><p class="note un-linkerr" hidden></p>
+      <div class="ask-row"><button type="button" class="btn ghost" data-x>취소</button><button type="button" class="btn" data-ok>붙이기</button></div>`;
+    const close = () => { d.close(); d.remove(); }, input = d.querySelector('.un-linkin'), err = d.querySelector('.un-linkerr');
+    const ok = () => { const url = input.value.trim(), bad = urlProblem(url); if (bad) { err.textContent = bad; err.hidden = false; return; }
+      close(); const at = D.role === 'teacher' ? { cls: pick.cls, grp: pick.grp } : {}; act(() => un.addLink(me, bookId, kind, url, at), '참고 링크를 붙였어요'); };
+    d.querySelector('[data-x]').onclick = close; d.querySelector('[data-ok]').onclick = ok; input.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+    document.body.append(d); d.showModal(); input.focus();
+  }
   const rolesText = (r) => [...(r.roles ?? []).filter((x) => x !== '기타'), ...((r.roles ?? []).includes('기타') ? [r.etc ? `기타(${r.etc})` : '기타'] : [])].join(', ');
 
   // ── 학생
@@ -168,14 +191,14 @@ export async function mountUnit(el, me, bookId, toast) {
     const c = draft.cfg, has = (k) => D.photos?.some((p) => p.kind === k) || D.videos?.some((v) => v.kind === k);
     const row = (k, i, t) => `<div class="un-crow" data-c="${t}" data-key="${esc(k.key)}">
         <label>칸 이름<input class="un-cname" maxlength="30" value="${esc(k.name)}" placeholder="${t === 'p' ? '예: 스케치 사진' : '예: 발표 영상'}"></label>
-        <label>안내 문구<input class="un-ctip" maxlength="120" value="${esc(k.tip)}" placeholder="${t === 'p' ? '어떻게 찍을지 한 줄로' : '무엇을 몇 초쯤 찍을지'}"></label>
+        <label>안내 문구<input class="un-ctip" maxlength="120" value="${esc(k.tip)}" placeholder="${t === 'p' ? '어떻게 찍을지 한 줄로' : '무엇을 낼지 (영상 · 음악 · 링크)'}"></label>
         ${t === 'p' ? `<label>누가<select class="un-cteam"><option value="0" ${k.team ? '' : 'selected'}>개인</option><option value="1" ${k.team ? 'selected' : ''}>모둠</option></select></label>
           <label>필수<select class="un-cmust"><option value="1" ${k.must ? 'selected' : ''}>필수</option><option value="0" ${k.must ? '' : 'selected'}>선택</option></select></label>` : ''}
         <span class="un-cbtn"><button type="button" class="link" data-un="cfgUp" data-id="${t}:${i}" ${i ? '' : 'disabled'}>위로</button><button type="button" class="link" data-un="cfgDel" data-id="${t}:${i}">빼기${has(k.key) ? ' (올린 파일 있음)' : ''}</button></span></div>`;
     return `<h3>무엇을 낼지</h3><p class="muted">칸 이름과 안내 문구는 학생 화면에 그대로 보입니다. <b>개인</b> 칸은 올린 학생과 선생님만, <b>모둠</b> 칸은 같은 모둠 학생도 봅니다. 칸 이름은 파일 이름에도 들어갑니다.</p>
       <p class="un-lab">사진 칸 <span class="muted">${c.photos.length} / ${MAX_PHOTO_SLOTS}</span></p>${c.photos.map((k, i) => row(k, i, 'p')).join('') || '<p class="muted">사진 칸이 없습니다.</p>'}
       ${c.photos.length < MAX_PHOTO_SLOTS ? '<div class="dy-row"><button type="button" class="btn small ghost" data-un="cfgAdd" data-id="p">+ 사진 칸 더하기</button></div>' : ''}
-      <p class="un-lab">영상 칸 <span class="muted">${c.videos.length} / ${MAX_VIDEO_SLOTS} · 영상은 모둠이 함께 냅니다</span></p>${c.videos.map((k, i) => row(k, i, 'v')).join('') || '<p class="muted">영상 칸이 없습니다.</p>'}
+      <p class="un-lab">영상 칸 <span class="muted">${c.videos.length} / ${MAX_VIDEO_SLOTS} · 모둠이 함께 냅니다. 영상 · 음악 파일이나 유튜브 같은 링크를 낼 수 있습니다</span></p>${c.videos.map((k, i) => row(k, i, 'v')).join('') || '<p class="muted">영상 칸이 없습니다.</p>'}
       ${c.videos.length < MAX_VIDEO_SLOTS ? '<div class="dy-row"><button type="button" class="btn small ghost" data-un="cfgAdd" data-id="v">+ 영상 칸 더하기</button></div>' : ''}
       <label for="un_roles" class="un-lab">역할 분담표의 역할 <span class="muted">한 줄에 하나씩. '기타(직접 적기)'는 늘 맨 끝에 붙습니다</span></label>
       <textarea id="un_roles" rows="${Math.max(4, c.roles.length + 1)}">${esc(c.roles.join('\n'))}</textarea>
@@ -214,7 +237,7 @@ export async function mountUnit(el, me, bookId, toast) {
         <textarea id="un_fb_${esc(s.id)}_${t}" rows="2" maxlength="2000" placeholder="학생 화면에 '선생님 피드백'으로 보입니다">${esc(n?.text ?? '')}</textarea>
         <button type="button" class="btn small ghost" data-un="fb" data-id="${esc(s.id)}" data-t="${t}">저장</button></div>`; };
     const stats = `<div class="gr-scroll"><table><thead><tr><th>모둠</th><th>인원</th>${must.length ? '<th>개인 필수</th>' : ''}${team.length ? '<th>모둠 사진</th>' : ''}${C.videos.map((v) => `<th>${esc(v.name)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: u.groups }, (_, i) => { const g = i + 1, ms = D.students.filter((s) => s.cls === pick.cls && s.grp === g);
-      const has = (k) => D.videos.some((x) => x.cls === pick.cls && x.grp === g && x.kind === k), teamN = D.photos.filter((p) => p.cls === pick.cls && p.grp === g && team.some((k) => k.key === p.kind)).length;
+      const has = (k) => D.videos.some((x) => x.cls === pick.cls && x.grp === g && x.kind === k && !isLink(x)), teamN = D.photos.filter((p) => p.cls === pick.cls && p.grp === g && team.some((k) => k.key === p.kind)).length;
       const done = ms.filter((s) => must.every((k) => D.photos.some((p) => p.student === s.id && p.kind === k.key))).length;
       return `<tr><td><button class="link" data-un="grp" data-id="${g}">${g}모둠</button></td><td>${ms.length}</td>${must.length ? `<td>${done}/${ms.length}명</td>` : ''}${team.length ? `<td>${teamN}장</td>` : ''}${C.videos.map((v) => `<td>${has(v.key) ? '○' : '–'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
     return `${top}<div class="card"><div class="un-two"><label>반${clsSel}</label><label>모둠${grpSel}</label></div>${must.length ? '<p class="muted">개인 필수 = 필수인 개인 사진 칸을 모두 낸 학생 수</p>' : ''}<div class="un-stats">${stats}</div></div>
@@ -254,7 +277,10 @@ export async function mountUnit(el, me, bookId, toast) {
     photo: (id) => viewPhoto(id),
     play: (id) => playVideo(id),
     delPhoto: (id) => { if (sure('이 사진을 지울까요?\n되돌릴 수 없습니다.')) act(() => un.remove(me, 'photo', id), '사진을 지웠어요'); },
-    delVideo: (id) => { if (sure('이 영상을 지울까요?\n드라이브에서도 휴지통으로 가고 학생 화면에서 사라집니다.')) act(() => un.remove(me, 'video', id), '영상을 지웠어요'); },
+    delVideo: (id) => { const f = D.videos.find((x) => x.id === id); if (!f) return;
+      if (isLink(f)) { if (sure('이 링크를 지울까요?\n학생 화면에서 사라집니다.')) act(() => un.removeLink(me, id), '링크를 지웠어요'); }
+      else if (sure('이 파일을 지울까요?\n드라이브에서도 휴지통으로 가고 학생 화면에서 사라집니다.')) act(() => un.remove(me, 'video', id), '지웠어요'); },
+    link: (kind) => askLink(kind),
     retry: (slot) => ups[slot]?.retry?.(),
     saveRole: () => { const roles = $$('.un-role:checked').map((x) => x.value), etc = el.querySelector('#un_etc').value, did = el.querySelector('#un_did').value; act(() => un.role(me, bookId, roles, etc, did), '내 역할을 저장했어요'); },
     tab: (k) => { keep(); tab = k; act(async () => {}); },

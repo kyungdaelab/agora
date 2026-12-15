@@ -688,3 +688,6 @@ dialog.jn-view .un-player { width: 100%; aspect-ratio: 16 / 9; border: 0; border
   .dy .un-crow label:nth-of-type(1), .dy .un-crow label:nth-of-type(2), .dy .un-cbtn { grid-column: 1 / -1; }
   .dy .un-cbtn { padding-bottom: 0; justify-content: flex-end; }
 }
+.dy .un-url, dialog .un-url { overflow-wrap: anywhere; word-break: break-all; }
+.dy .un-add { gap: 8px; }
+@media (max-width: 760px) { .dy .un-add .btn { width: 100%; justify-content: center; text-align: center; } }
