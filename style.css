@@ -673,3 +673,18 @@ dialog.jn-view .un-player { width: 100%; aspect-ratio: 16 / 9; border: 0; border
   .dy .un-groups .btn { flex: 1 1 28%; }
   .dy .un-fbrow .btn, .dy .un-ritem .btn { width: 100%; }
 }
+/* 단원 제출 영역: 설정에서 "무엇을 낼지" 고치기 */
+.dy .un-set h3 { margin-top: 22px; }
+.dy .un-set .un-lab { display: block; margin: 16px 0 6px; font-weight: 700; }
+.dy .un-crow { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(180px, 2fr) 92px 92px auto; gap: 8px 10px; align-items: end; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.dy .un-crow[data-c="v"] { grid-template-columns: minmax(150px, 1.1fr) minmax(180px, 2fr) auto; }
+.dy .un-crow label { display: grid; gap: 3px; margin: 0; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--sub); }
+.dy .un-crow input, .dy .un-crow select { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
+.dy .un-cbtn { display: flex; gap: 12px; align-items: center; padding-bottom: 10px; white-space: nowrap; }
+.dy .un-cbtn .link:disabled { opacity: .35; cursor: default; }
+.dy .un-set #un_roles { width: 100%; }
+@media (max-width: 760px) {
+  .dy .un-crow, .dy .un-crow[data-c="v"] { grid-template-columns: 1fr 1fr; }
+  .dy .un-crow label:nth-of-type(1), .dy .un-crow label:nth-of-type(2), .dy .un-cbtn { grid-column: 1 / -1; }
+  .dy .un-cbtn { padding-bottom: 0; justify-content: flex-end; }
+}

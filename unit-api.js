@@ -7,30 +7,32 @@ import { jn, drive, pushFile, clsOf, clsName, today } from './journal-api.js';
 
 const fail = (m) => { throw new Error(m); };
 const MB = 1048576;
-// 사진 칸: team 이면 모둠이 함께 쓰는 칸, must 면 꼭 내야 하는 칸
-export const PHOTO_KINDS = [
-  { key: 'making', name: '제작 중 사진', who: '개인', must: true, tip: '내가 재료를 자르거나 붙이는 모습, 또는 작업 중인 내 담당 부분' },
-  { key: 'part', name: '내 담당 부분 클로즈업', who: '개인', must: true, tip: '완성 직후, 이름표를 옆에 두고 촬영' },
-  { key: 'front', name: '착용 전신 · 정면', who: '모둠', must: true, team: true, tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영' },
-  { key: 'side', name: '착용 전신 · 측면', who: '모둠', must: true, team: true, tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영' },
-  { key: 'back', name: '착용 전신 · 후면', who: '모둠', must: true, team: true, tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영' },
-  { key: 'joint', name: '마감 · 결합 부위 클로즈업', who: '개인', must: false, tip: '바느질, 글루건, 연결 부위가 잘 보이게' },
-];
-export const VIDEO_KINDS = [
-  { key: 'rehearsal', name: '리허설 영상', tip: '걷기 · 돌기 · 포즈 10~20초' },
-  { key: 'show', name: '공연 영상', tip: '30~60초 패션 퍼포먼스 전체' },
-];
-export const ROLES = ['모델', '내레이션', '음악', '동선·무대', '소품·의상 관리', '기타'];
-// 피드백을 다는 자리
-export const TARGETS = [['making', '제작 중 사진'], ['part', '내 담당 부분'], ['team', '착용 전신 사진'], ['joint', '마감 · 결합 부위'], ['rehearsal', '리허설 영상'], ['show', '공연 영상'], ['roles', '역할 분담']];
+// 무엇을 낼지(칸 구성)는 선생님이 설정 화면에서 정한다. 아래는 처음 모양 (db/0034 의 jn_unit_default_cfg 와 같다)
+//   사진 칸: team 이면 모둠이 함께 쓰는 칸, must 면 꼭 내야 하는 칸.  역할의 '기타'는 늘 맨 끝에 붙는다
+export const DEFAULT_CFG = {
+  photos: [
+    { key: 'making', name: '제작 중 사진', tip: '내가 재료를 자르거나 붙이는 모습, 또는 작업 중인 내 담당 부분', team: false, must: true },
+    { key: 'part', name: '내 담당 부분 클로즈업', tip: '완성 직후, 이름표를 옆에 두고 촬영', team: false, must: true },
+    { key: 'front', name: '착용 전신 · 정면', tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영', team: true, must: true },
+    { key: 'side', name: '착용 전신 · 측면', tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영', team: true, must: true },
+    { key: 'back', name: '착용 전신 · 후면', tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영', team: true, must: true },
+    { key: 'joint', name: '마감 · 결합 부위 클로즈업', tip: '바느질, 글루건, 연결 부위가 잘 보이게', team: false, must: false },
+  ],
+  videos: [
+    { key: 'rehearsal', name: '리허설 영상', tip: '걷기 · 돌기 · 포즈 10~20초' },
+    { key: 'show', name: '공연 영상', tip: '30~60초 패션 퍼포먼스 전체' },
+  ],
+  roles: ['모델', '내레이션', '음악', '동선·무대', '소품·의상 관리'],
+};
+export const MAX_PHOTO_SLOTS = 10, MAX_VIDEO_SLOTS = 4;
+export const newKey = (prefix) => prefix + Math.random().toString(36).slice(2, 8);
 export const VIDEO_MAX = 300 * MB;
-const LABEL = { making: '제작중', part: '담당부분', front: '착용정면', side: '착용측면', back: '착용후면', joint: '마감결합', rehearsal: '리허설영상', show: '공연영상' };
-const isVideo = (k) => k === 'rehearsal' || k === 'show', isTeam = (k) => ['front', 'side', 'back'].includes(k);
+const labelOf = (name) => String(name).replace(/[\\/:*?"<>|\s·]/g, '').slice(0, 30);
 export const videoMime = (file) => file.type || { mp4: 'video/mp4', mov: 'video/quicktime' }[String(file.name).split('.').pop().toLowerCase()] || '';
 // 올릴 수 없는 파일이면 그 까닭 (서버도 같은 것을 다시 확인한다)
-export const problem = (kind, file) => {
+export const problem = (video, file) => {
   if (!file.size) return '빈 파일은 올릴 수 없어요';
-  if (isVideo(kind)) {
+  if (video) {
     if (!['video/mp4', 'video/quicktime'].includes(videoMime(file))) return '영상은 mp4 · mov 파일만 올릴 수 있어요';
     if (file.size > VIDEO_MAX) return '영상은 300MB 까지 올릴 수 있어요. 720p 로 다시 찍거나 길이를 줄여 주세요';
   } else {
@@ -55,6 +57,8 @@ const load = () => {
   }
   return s;
 };
+const cfgOf = (s, bookId) => s.units[bookId]?.cfg ?? DEFAULT_CFG;
+const withCfg = (u) => (u ? { ...u, cfg: u.cfg ?? DEFAULT_CFG } : u);
 const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
 const bookOf = (id) => J().books.find((b) => b.id === id) ?? fail('저널을 찾을 수 없습니다');
 const staff = (me, b) => me.kind === 'teacher' && (me.role === 'admin' || b.owner === 'me');
@@ -70,7 +74,7 @@ const canSee = (me, s, kindT, f) => {
   const b = bookOf(f.book); if (staff(me, b)) return true;
   if (me.kind !== 'student') return false;
   const grp = s.groups[f.book]?.['c' + me.code], same = grp != null && f.cls === clsOf(me.code) && f.grp === grp;
-  return kindT === 'video' ? same : f.student === 'c' + me.code || (isTeam(f.kind) && same);
+  return kindT === 'video' ? same : f.student === 'c' + me.code || (f.team && same);
 };
 const fileOf = (s, kindT, id) => (kindT === 'video' ? s.videos : s.photos).find((x) => x.id === id) ?? fail('파일을 찾을 수 없습니다');
 
@@ -81,7 +85,7 @@ const demo = {
       .map((b) => ({ book: b.id, ...s.units[b.id], fresh: s.notes.filter((n) => n.book === b.id && n.student === 'c' + me.code && n.fresh).length }));
   },
   async boot(me, bookId) {
-    await jn.boot(me); const s = load(), j = J(), b = bookOf(bookId), u = s.units[bookId] ?? null;
+    await jn.boot(me); const s = load(), j = J(), b = bookOf(bookId), u = withCfg(s.units[bookId] ?? null);
     if (staff(me, b)) {
       return { role: 'teacher', today: today(), owner: owner(me, b), drive: true, unit: u,
         students: j.students.filter((x) => !b.classes.length || b.classes.includes(clsOf(x.code)) || s.groups[bookId]?.[x.id]).sort((a, c) => a.code.localeCompare(c.code)).map((x) => ({ ...x, cls: clsOf(x.code), grp: s.groups[bookId]?.[x.id] ?? null })),
@@ -90,7 +94,7 @@ const demo = {
     }
     const m = stu(me, s, bookId), g = s.groups[bookId] ?? {};
     const mates = [...j.students.filter((x) => x.id !== m.id), m].filter((x) => m.grp != null && g[x.id] === m.grp && clsOf(x.code) === m.cls).sort((a, c) => a.code.localeCompare(c.code));
-    return { role: 'student', today: today(), drive: true, unit: { title: u.title, groups: u.groups, by: b.by }, me: { id: m.id, code: m.code, name: m.name, cls: m.cls, grp: m.grp },
+    return { role: 'student', today: today(), drive: true, unit: { title: u.title, groups: u.groups, by: b.by, cfg: u.cfg }, me: { id: m.id, code: m.code, name: m.name, cls: m.cls, grp: m.grp },
       members: mates.map((x) => { const r = s.roles.find((y) => y.book === bookId && y.student === x.id); return { name: x.name, mine: x.id === m.id, roles: r?.roles ?? [], etc: r?.etc ?? '', did: r?.did ?? '' }; }),
       photos: s.photos.filter((p) => p.book === bookId && canSee(me, s, 'photo', p)).map(({ student, ...p }) => ({ ...p, mine: student === m.id })),
       videos: s.videos.filter((x) => x.book === bookId && canSee(me, s, 'video', x)).reverse(),
@@ -100,7 +104,13 @@ const demo = {
     const s = load(); if (!staff(me, bookOf(bookId))) fail('저널을 만든 선생님만 고칠 수 있습니다');
     const title = (p.title ?? '').trim(); if (!title || title.length > 60) fail('단원 이름을 1 ~ 60자로 적어 주세요');
     if (!(p.groups >= 1 && p.groups <= 12)) fail('모둠 수는 1 ~ 12 로 정해 주세요');
-    s.units[bookId] = { title, groups: Number(p.groups), open: p.open !== false }; save(s);
+    const c = p.cfg ?? s.units[bookId]?.cfg ?? null;
+    if (c) {
+      if (c.photos.length > MAX_PHOTO_SLOTS) fail('사진 칸은 10개까지 만들 수 있습니다'); if (c.videos.length > MAX_VIDEO_SLOTS) fail('영상 칸은 4개까지 만들 수 있습니다');
+      if (!c.photos.length && !c.videos.length) fail('사진 칸이나 영상 칸을 하나 이상 만들어 주세요');
+      if ([...c.photos, ...c.videos].some((x) => !x.name.trim() || x.name.trim().length > 30)) fail('칸 이름을 1 ~ 30자로 적어 주세요');
+    }
+    s.units[bookId] = { title, groups: Number(p.groups), open: p.open !== false, ...(c ? { cfg: c } : {}) }; save(s);
   },
   async setGroup(me, bookId, sid, grp) {
     const s = load(); if (!staff(me, bookOf(bookId))) fail('저널을 만든 선생님만 고칠 수 있습니다');
@@ -113,15 +123,17 @@ const demo = {
     (s.groups[bookId] ??= {})[m.id] = Number(grp); save(s);
   },
   async upload(me, bookId, kind, file, onProgress = () => {}, at = {}) {
-    const s = load(), b = bookOf(bookId), bad = problem(kind, file); if (bad) fail(bad);
+    const s = load(), b = bookOf(bookId), c = cfgOf(s, bookId), vslot = c.videos.find((x) => x.key === kind), slot = vslot ?? c.photos.find((x) => x.key === kind);
+    if (!slot) fail('없어진 칸입니다. 화면을 새로 고쳐 주세요');
+    const isVideo = () => !!vslot, bad = problem(!!vslot, file); if (bad) fail(bad);
     let cls, grp, by, student = null, code = '';
     if (staff(me, b)) { if (!isVideo(kind)) fail('선생님은 영상만 올릴 수 있습니다'); if (!at.cls || !at.grp) fail('반과 모둠을 골라 주세요'); cls = at.cls; grp = Number(at.grp); by = me.name + ' 선생님'; }
     else { const m = stu(me, s, bookId); if (m.grp == null) fail('먼저 모둠을 골라 주세요'); cls = m.cls; grp = m.grp; by = m.name; student = m.id; code = m.code; }
     for (const p of [0.25, 0.6, 1]) { await new Promise((r) => setTimeout(r, 200)); onProgress(p); }
     const ext = String(file.name).split('.').pop().toLowerCase();
     const row = { id: uid(), book: bookId, kind, cls, grp, by, size: file.size, mime: isVideo(kind) ? videoMime(file) : file.type || 'image/jpeg',
-      name: isVideo(kind) ? `${clsName(cls).replace(' ', '')}_${grp}모둠_${LABEL[kind]}_${stamp()}.${ext}` : `${code}_${by}_${LABEL[kind]}_${stamp()}.${ext}` };
-    if (isVideo(kind)) s.videos.push({ ...row, at: today() + ' ' + new Date().toTimeString().slice(0, 5) }); else s.photos.push({ ...row, student, note: '', at: today() });
+      name: isVideo(kind) ? `${clsName(cls).replace(' ', '')}_${grp}모둠_${labelOf(slot.name)}_${stamp()}.${ext}` : `${code}_${by}_${labelOf(slot.name)}_${stamp()}.${ext}` };
+    if (isVideo(kind)) s.videos.push({ ...row, at: today() + ' ' + new Date().toTimeString().slice(0, 5) }); else s.photos.push({ ...row, team: !!slot.team, student, note: '', at: today() });
     blobs.set(row.id, file); save(s); return row;
   },
   async thumb(me, id) { const s = load(), f = fileOf(s, 'photo', id); return canSee(me, s, 'photo', f) ? blobs.get(id) ?? null : null; },
@@ -140,7 +152,7 @@ const demo = {
   async photoNote(me, id, note) { const s = load(), f = fileOf(s, 'photo', id); if (f.student !== 'c' + me.code) fail('내가 올린 사진만 고칠 수 있어요'); f.note = note.trim().slice(0, 200); save(s); },
   async role(me, bookId, roles, etc, did) {
     const s = load(), m = stu(me, s, bookId); if (m.grp == null) fail('먼저 모둠을 골라 주세요');
-    const row = { book: bookId, student: m.id, roles: roles.filter((r) => ROLES.includes(r)), etc: etc.trim().slice(0, 40), did: did.trim().slice(0, 300) };
+    const row = { book: bookId, student: m.id, roles: roles.filter((r) => r === '기타' || cfgOf(s, bookId).roles.includes(r)), etc: etc.trim().slice(0, 40), did: did.trim().slice(0, 300) };
     s.roles = [...s.roles.filter((r) => !(r.book === bookId && r.student === m.id)), row]; save(s);
   },
   async note(me, bookId, sid, target, text) {
@@ -162,13 +174,14 @@ const demo = {
 const real = {
   list: () => rpc('jn_unit_list'),
   boot: (_, bookId) => rpc('jn_unit_boot', { p_book: bookId }),
-  save: (_, bookId, p) => rpc('jn_unit_save', { p_book: bookId, p_title: p.title, p_groups: Number(p.groups), p_open: p.open !== false }),
+  save: (_, bookId, p) => rpc('jn_unit_save', { p_book: bookId, p_title: p.title, p_groups: Number(p.groups), p_open: p.open !== false, p_cfg: p.cfg ?? null })
+    .catch((e) => { throw /p_cfg|schema cache|jn_unit_save/.test(e?.message ?? '') ? new Error('서버에 0034_journal_unit_cfg.sql 을 아직 실행하지 않아 저장할 수 없습니다. 먼저 실행해 주세요') : e; }),
   setGroup: (_, bookId, sid, grp) => rpc('jn_unit_set_group', { p_book: bookId, p_student: sid, p_grp: Number(grp) || 0 }),
   join: (_, bookId, grp) => rpc('jn_unit_join', { p_book: bookId, p_grp: Number(grp) }),
   // 선생님의 드라이브 열쇠는 서버에만 있다. 브라우저는 "그 파일 하나를 올릴 주소"만 받는다. resume 은 끊긴 올리기를 이어 갈 때 넘긴다
   async upload(_, bookId, kind, file, onProgress = () => {}, at = {}, resume = null) {
-    const bad = problem(kind, file); if (bad) fail(bad);
-    return pushFile({ action: 'unit_upload_start', book_id: bookId, kind, name: file.name, size: file.size, mime: isVideo(kind) ? videoMime(file) : file.type || 'image/jpeg', cls: at.cls ?? null, grp: at.grp ? Number(at.grp) : null }, file, onProgress, resume);
+    const bad = problem(!!at.video, file); if (bad) fail(bad);
+    return pushFile({ action: 'unit_upload_start', book_id: bookId, kind, name: file.name, size: file.size, mime: at.video ? videoMime(file) : file.type || 'image/jpeg', cls: at.cls ?? null, grp: at.grp ? Number(at.grp) : null }, file, onProgress, resume);
   },
   async thumb(_, id) { try { return await (await drive({ action: 'thumb', unit: 'photo', file_id: id }, true)).blob(); } catch { return null; } },
   async blob(_, kindT, id, onProgress = () => {}) {
