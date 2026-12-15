@@ -240,7 +240,9 @@ export async function mountUnit(el, me, bookId, toast) {
       const has = (k) => D.videos.some((x) => x.cls === pick.cls && x.grp === g && x.kind === k && !isLink(x)), teamN = D.photos.filter((p) => p.cls === pick.cls && p.grp === g && team.some((k) => k.key === p.kind)).length;
       const done = ms.filter((s) => must.every((k) => D.photos.some((p) => p.student === s.id && p.kind === k.key))).length;
       return `<tr><td><button class="link" data-un="grp" data-id="${g}">${g}모둠</button></td><td>${ms.length}</td>${must.length ? `<td>${done}/${ms.length}명</td>` : ''}${team.length ? `<td>${teamN}장</td>` : ''}${C.videos.map((v) => `<td>${has(v.key) ? '○' : '–'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
-    return `${top}<div class="card"><div class="un-two"><label>반${clsSel}</label><label>모둠${grpSel}</label></div>${must.length ? '<p class="muted">개인 필수 = 필수인 개인 사진 칸을 모두 낸 학생 수</p>' : ''}<div class="un-stats">${stats}</div></div>
+    return `${top}<div class="card"><div class="un-two"><label>반${clsSel}</label><label>모둠${grpSel}</label></div>${must.length ? '<p class="muted">개인 필수 = 필수인 개인 사진 칸을 모두 낸 학생 수</p>' : ''}<div class="un-stats">${stats}</div>
+        <div class="dy-row un-pdf"><b>제출물 묶어 보기 · 인쇄 · PDF</b><button type="button" class="btn small ghost" data-un="pdf" data-id="grp">${pick.grp}모둠만</button><button type="button" class="btn small ghost" data-un="pdf" data-id="cls">${clsName(pick.cls)} 전체</button>${keys.length > 1 ? '<button type="button" class="btn small ghost" data-un="pdf" data-id="all">모든 반</button>' : ''}</div>
+        <p class="muted">올린 사진과 설명, 역할 분담표, 피드백을 한 묶음으로 봅니다. 영상 · 음악 · 링크는 이름만 실립니다. 관찰 기록은 실리지 않습니다.</p></div>
       <div class="card"><h2>${clsName(pick.cls)} ${pick.grp}모둠 <span class="muted">${mates.length}명</span></h2>
         ${team.length ? `<h3>모둠 사진 <span class="pill">모둠</span></h3>${team.map((k) => { const list = D.photos.filter((p) => inGrp(p) && p.kind === k.key);
           return `<p class="un-sub"><b>${esc(k.name)}</b></p>${list.map((p) => photoHtml(p, false, true)).join('') || '<p class="muted">아직 없음</p>'}`; }).join('')}` : ''}
@@ -268,6 +270,56 @@ export async function mountUnit(el, me, bookId, toast) {
         <div class="gr-scroll"><table><thead><tr><th>날짜</th>${OBS.map(([, n]) => `<th>${n}</th>`).join('')}<th>메모</th></tr></thead><tbody>${one.map((o) => `<tr><td>${esc(o.day)}</td>${OBS.map(([f]) => `<td>${MARK[o[f]] ?? ''}</td>`).join('')}<td>${esc(o.memo)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">아직 기록이 없습니다.</td></tr>'}</tbody></table></div></div>` : '<p class="muted">학생 이름을 누르면 그 학생의 기록을 날짜순으로 모아 봅니다.</p>'}`;
   }
 
+  // ── 선생님: 제출물을 한 묶음으로 보기 → 인쇄 · PDF 로 저장.  scope: 'grp'(보고 있는 모둠) | 'cls'(보고 있는 반) | 'all'(모든 반)
+  //   사진은 그대로 싣고, 영상 · 음악 · 링크는 이름만 싣는다. 관찰 기록은 싣지 않는다
+  async function printOut(scope) {
+    if (busy) return;
+    const u = D.unit, groups = [];
+    for (const c of (scope === 'all' ? [...new Set(D.students.map((s) => s.cls))].sort() : [pick.cls]))
+      for (let g = 1; g <= u.groups; g++) if ((scope !== 'grp' || g === pick.grp) && D.students.some((s) => s.cls === c && s.grp === g)) groups.push({ cls: c, grp: g });
+    if (!groups.length) return toast('모둠을 고른 학생이 아직 없어서 묶을 것이 없습니다');
+    const inG = (x, g) => x.cls === g.cls && x.grp === g.grp, slotOk = (p) => C.photos.some((k) => k.key === p.kind);
+    const need = D.photos.filter((p) => slotOk(p) && groups.some((g) => inG(p, g)));
+    const box = document.createElement('div'); box.className = 'un-print';
+    box.innerHTML = `<div class="un-pbar"><b>${esc(u.title)} · 제출물 묶음</b><span class="un-pmsg">사진 불러오는 중… 0 / ${need.length}</span></div><div class="un-psheet"><p class="muted">사진을 불러오고 있습니다. 사진이 많으면 조금 걸립니다.</p></div>`;
+    document.body.append(box); document.body.classList.add('un-printing');
+    const urls = new Map(); let closed = false, done = 0;
+    const close = () => { closed = true; box.remove(); document.body.classList.remove('un-printing'); for (const x of urls.values()) URL.revokeObjectURL(x); };
+    busy = true;
+    const queue = [...need];
+    await Promise.all(Array.from({ length: 4 }, async () => { for (;;) { const p = queue.shift(); if (!p || closed) break;
+      try { const { blob } = await un.blob(me, 'photo', p.id); urls.set(p.id, URL.createObjectURL(blob)); } catch { /* 못 불러온 사진은 빈칸으로 */ }
+      done++; const m = box.querySelector('.un-pmsg'); if (m) m.textContent = `사진 불러오는 중… ${done} / ${need.length}`; } }));
+    busy = false; if (closed) return;
+    const fig = (p, k) => `<figure class="un-pfig">${urls.has(p.id) ? `<img src="${urls.get(p.id)}" alt="">` : '<div class="un-pmiss">사진을 불러오지 못했습니다</div>'}<figcaption><b>${esc(k.name)}</b><br>${p.note ? esc(p.note) : '<i>설명 없음</i>'}<br><small>${esc(p.by)} · ${esc(p.at)}</small></figcaption></figure>`;
+    // 칸 순서대로 사진을 한 격자에 모으고, 아무것도 안 낸 칸은 아래에 적는다
+    const grid = (slots, mine) => { const figs = [], none = [];
+      for (const k of slots) { const list = D.photos.filter((p) => p.kind === k.key && mine(p)); if (list.length) figs.push(...list.map((p) => fig(p, k))); else none.push(`${esc(k.name)}${k.must ? ' (필수)' : ''}`); }
+      return `${figs.length ? `<div class="un-pgrid">${figs.join('')}</div>` : ''}${none.length ? `<p class="un-pnone">제출 없음: ${none.join(', ')}</p>` : ''}`; };
+    const solo = C.photos.filter((k) => !k.team), team = C.photos.filter((k) => k.team);
+    const labelOf = (t) => (t === 'team' ? '모둠 사진' : t === 'roles' ? '역할 분담' : [...C.photos, ...C.videos].find((k) => k.key === t)?.name ?? t);
+    const html = groups.map((g) => { const mates = D.students.filter((s) => s.cls === g.cls && s.grp === g.grp);
+      return `<section class="un-pg"><p class="un-phead">${esc(u.title)} · 뽑은 날 ${esc(D.today)}</p><h2>${clsName(g.cls)} ${g.grp}모둠</h2>
+        <p>모둠원 ${mates.length}명: ${mates.map((s) => `${esc(s.code)} ${esc(s.name)}`).join(', ')}</p>
+        ${team.length ? `<h3>모둠 사진</h3>${grid(team, (p) => inG(p, g))}` : ''}
+        ${C.videos.length ? `<h3>영상 · 음악 · 참고 링크 <small>(파일 이름과 주소만 싣습니다. 재생은 화면에서)</small></h3>${C.videos.map((k) => { const list = D.videos.filter((x) => inG(x, g) && x.kind === k.key);
+          return `<h4>${esc(k.name)}</h4>${list.length ? `<ul class="un-plist">${list.map((x, i) => `<li>${isLink(x) ? '링크' : isAudio(x) ? '음악' : '영상'}${!isLink(x) && x === list.find((y) => !isLink(y)) ? ' (대표)' : ''}: <span class="un-url">${esc(x.name)}</span> — ${esc(x.by)} · ${esc(x.at)}</li>`).join('')}</ul>` : '<p class="un-pnone">제출 없음</p>'}`; }).join('')}` : ''}
+        <h3>역할 분담표</h3><table class="un-ptable"><thead><tr><th>이름</th><th>맡은 역할</th><th>내가 한 일</th></tr></thead><tbody>${mates.map((s) => { const r = D.roles.find((x) => x.student === s.id) ?? {};
+          return `<tr><td>${esc(s.code)} ${esc(s.name)}</td><td>${esc(rolesText(r)) || '–'}</td><td>${esc(r.did ?? '') || '–'}</td></tr>`; }).join('')}</tbody></table>
+        ${mates.map((s) => { const notes = D.notes.filter((n) => n.student === s.id);
+          return `<div class="un-pstu"><h3>${esc(s.code)} ${esc(s.name)}</h3>
+            ${grid(solo, (p) => p.student === s.id)}
+            ${notes.length ? `<h4>선생님 피드백</h4><ul class="un-plist">${notes.map((n) => `<li><b>${esc(labelOf(n.target))}</b> (${esc(n.at)}): ${esc(n.text)}</li>`).join('')}</ul>` : ''}</div>`; }).join('')}</section>`; }).join('');
+    const missing = need.length - urls.size;
+    box.querySelector('.un-pbar').innerHTML = `<b>${esc(u.title)} · 제출물 묶음</b><span class="muted">모둠 ${groups.length}개 · 사진 ${urls.size}장${missing ? ` (못 불러온 사진 ${missing}장)` : ''}</span>
+      <button type="button" class="btn small" data-p="print">인쇄 · PDF로 저장</button><button type="button" class="btn small ghost" data-p="close">닫기</button>
+      <small class="muted">인쇄 창에서 프린터를 <b>「PDF로 저장」</b>으로 고르면 PDF 파일이 됩니다. 모둠마다 새 쪽에서 시작합니다. 학생 개인 자료이니 안전한 곳에만 보관해 주세요.</small>`;
+    box.querySelector('.un-psheet').innerHTML = html;
+    box.onclick = (e) => { const p = e.target.closest('[data-p]')?.dataset.p; if (p === 'close') close(); else if (p === 'print') window.print(); };
+    // 사진이 다 그려진 뒤에 인쇄해야 빈칸이 안 생긴다
+    await Promise.all([...box.querySelectorAll('img')].map((im) => (im.complete ? null : new Promise((r) => { im.onload = im.onerror = r; }))));
+  }
+
   function draw() { el.innerHTML = D.role === 'student' ? sHtml() : tHtml(); hydrate(); }
   const obsPut = (sid, change) => { const cur = (obs ?? []).find((o) => o.student === sid && o.day === obsDay) ?? { part: '', skill: '', safe: '', memo: '' };
     return act(() => un.obsSave(me, bookId, sid, obsDay, { ...cur, ...change })); };
@@ -281,6 +333,7 @@ export async function mountUnit(el, me, bookId, toast) {
       if (isLink(f)) { if (sure('이 링크를 지울까요?\n학생 화면에서 사라집니다.')) act(() => un.removeLink(me, id), '링크를 지웠어요'); }
       else if (sure('이 파일을 지울까요?\n드라이브에서도 휴지통으로 가고 학생 화면에서 사라집니다.')) act(() => un.remove(me, 'video', id), '지웠어요'); },
     link: (kind) => askLink(kind),
+    pdf: (scope) => printOut(scope).catch((e) => { busy = false; toast(e); }),
     retry: (slot) => ups[slot]?.retry?.(),
     saveRole: () => { const roles = $$('.un-role:checked').map((x) => x.value), etc = el.querySelector('#un_etc').value, did = el.querySelector('#un_did').value; act(() => un.role(me, bookId, roles, etc, did), '내 역할을 저장했어요'); },
     tab: (k) => { keep(); tab = k; act(async () => {}); },
