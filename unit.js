@@ -134,13 +134,13 @@ export async function mountUnit(el, me, bookId, toast) {
         ${k.key === 'back' ? note('team') : isTeam(k.key) ? '' : note(k.key)}</div>`; }).join('');
     const videos = VIDEO_KINDS.map((k) => videoBlock(k, D.videos.filter((x) => x.kind === k.key), false, k.key, true) + note(k.key)).join('');
     const mine = D.members.find((x) => x.mine) ?? { roles: [], etc: '', did: '' };
-    const roles = `<div class="gr-scroll"><table><thead><tr><th>이름</th><th>맡은 역할</th><th>내가 한 일 (한두 줄)</th></tr></thead><tbody>${D.members.map((r) => (r.mine
-      ? `<tr class="un-me"><td><b>${esc(r.name)}</b> <span class="pill mint">나</span></td>
-          <td>${ROLES.map((x) => `<label class="check"><input type="checkbox" class="un-role" value="${esc(x)}" ${mine.roles.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}
-            <input id="un_etc" maxlength="40" placeholder="기타를 골랐으면 직접 적기" value="${esc(mine.etc)}"></td>
-          <td><textarea id="un_did" maxlength="300" rows="3" placeholder="예: 내레이션 대본을 쓰고 발표 때 읽었다">${esc(mine.did)}</textarea>
-            <button type="button" class="btn small" data-un="saveRole">내 줄 저장</button></td></tr>`
-      : `<tr><td>${esc(r.name)}</td><td>${esc(rolesText(r)) || '<span class="muted">아직 없음</span>'}</td><td>${esc(r.did) || '<span class="muted">아직 없음</span>'}</td></tr>`)).join('')}</tbody></table></div>`;
+    const roles = `<div class="un-rlist">${D.members.map((r) => (r.mine
+      ? `<div class="un-ritem un-me"><p><b>${esc(r.name)}</b> <span class="pill mint">나</span></p>
+          <p class="un-lab">맡은 역할 (여러 개 가능)</p><div class="un-checks">${ROLES.map((x) => `<label class="check"><input type="checkbox" class="un-role" value="${esc(x)}" ${mine.roles.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div>
+          <input id="un_etc" maxlength="40" placeholder="기타를 골랐으면 직접 적기" value="${esc(mine.etc)}">
+          <p class="un-lab">내가 한 일 (한두 줄)</p><textarea id="un_did" maxlength="300" rows="3" placeholder="예: 내레이션 대본을 쓰고 발표 때 읽었다">${esc(mine.did)}</textarea>
+          <button type="button" class="btn small" data-un="saveRole">내 줄 저장</button></div>`
+      : `<div class="un-ritem"><p><b>${esc(r.name)}</b></p><p>${esc(rolesText(r)) || '<span class="muted">역할 아직 없음</span>'}</p><p class="muted">${esc(r.did) || '한 일 아직 없음'}</p></div>`)).join('')}</div>`;
     return `${head}
       <div class="card"><h2>1. 작품 사진</h2><p class="muted">사진마다 <b>한 줄 설명</b>을 적어요: 이 사진에서 내가 만든 부분과 쓴 재료 · 기법. 사진은 올릴 때 자동으로 알맞은 크기로 줄어들어요.</p>${photos}</div>
       <div class="card"><h2>2. 영상 <span class="pill">모둠</span></h2>${VIDEO_HINT}${videos}</div>
@@ -154,7 +154,7 @@ export async function mountUnit(el, me, bookId, toast) {
     const clsSel = `<select data-pick-cls>${keys.map((k) => `<option value="${esc(k)}" ${pick.cls === k ? 'selected' : ''}>${clsName(k)}</option>`).join('')}</select>`;
     const top = `<div class="card"><p class="jn-eyebrow">단원 제출 영역</p><h2>${esc(u?.title ?? '아직 만들지 않았습니다')} ${u ? (u.open ? '<span class="pill mint">학생에게 보임</span>' : '<span class="pill">숨김</span>') : ''}</h2>
       ${D.drive ? '' : '<p class="note">구글 드라이브가 연결되어 있지 않아 학생이 사진 · 영상을 올릴 수 없습니다. 저널 목록 화면에서 먼저 연결해 주세요.</p>'}</div>
-      ${u ? `<div class="sg-tabs" role="tablist">${tabBtn('work', '제출물 · 피드백')}${tabBtn('set', '설정 · 모둠 구성')}${D.owner ? tabBtn('obs', '관찰 기록 (선생님만)') : ''}</div>` : ''}`;
+      ${u ? `<div class="sg-tabs un-tabs" role="tablist">${tabBtn('work', '제출물')}${tabBtn('set', '설정 · 모둠')}${D.owner ? tabBtn('obs', '관찰 기록') : ''}</div>` : ''}`;
     if (tab === 'set' || !u) {
       return `${top}<div class="card rs-form"><h3>${u ? '설정' : '단원 제출 영역 만들기'}</h3>
         <label for="un_title">단원 이름 <span class="muted">(드라이브 폴더 이름이 됩니다)</span></label><input id="un_title" maxlength="60" value="${esc(u?.title ?? '사라지는 생명을 입다')}">
@@ -162,7 +162,7 @@ export async function mountUnit(el, me, bookId, toast) {
         <label class="check"><input type="checkbox" id="un_open" ${u?.open === false ? '' : 'checked'}> 학생 화면에 보이기</label>
         <p class="muted">파일은 내 구글 드라이브의 <b>회현 아고라 프로세스 저널 › 단원 이름 › 반 › 모둠 › 사진 / 영상</b> 폴더에 저장됩니다. 폴더는 처음 올릴 때 자동으로 만들어집니다.</p>
         <div class="dy-row"><button class="btn" data-un="saveUnit">${u ? '저장' : '만들기'}</button></div></div>
-        ${u ? `<div class="card"><h3>모둠 구성 ${clsSel}</h3><p class="muted">학생이 모둠을 한 번 고르면 여기 나타납니다. 잘못 골랐으면 여기서 바꿔 주세요.</p>
+        ${u ? `<div class="card"><h3>모둠 구성</h3><div class="un-two"><label>반${clsSel}</label></div><p class="muted">학생이 모둠을 한 번 고르면 여기 나타납니다. 잘못 골랐으면 여기서 바꿔 주세요.</p>
           <div class="gr-scroll"><table><thead><tr><th>학번</th><th>이름</th><th>모둠</th></tr></thead><tbody>${D.students.filter((s) => s.cls === pick.cls).map((s) => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td>
             <td><select data-setgrp="${esc(s.id)}"><option value="0">아직 없음</option>${Array.from({ length: u.groups }, (_, i) => `<option value="${i + 1}" ${s.grp === i + 1 ? 'selected' : ''}>${i + 1}모둠</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
     }
@@ -175,11 +175,11 @@ export async function mountUnit(el, me, bookId, toast) {
       return `<div class="un-fbrow"><label for="un_fb_${esc(s.id)}_${t}">${esc(label)} 피드백${n ? ` <span class="muted">· ${esc(n.at)}</span>` : ''}</label>
         <textarea id="un_fb_${esc(s.id)}_${t}" rows="2" maxlength="2000" placeholder="학생 화면에 '선생님 피드백'으로 보입니다">${esc(n?.text ?? '')}</textarea>
         <button type="button" class="btn small ghost" data-un="fb" data-id="${esc(s.id)}" data-t="${t}">저장</button></div>`; };
-    const stats = `<div class="gr-scroll"><table><thead><tr><th>모둠</th><th>인원</th><th>개인 사진 낸 학생</th><th>착용 사진</th><th>리허설</th><th>공연</th></tr></thead><tbody>${Array.from({ length: u.groups }, (_, i) => { const g = i + 1, ms = D.students.filter((s) => s.cls === pick.cls && s.grp === g);
+    const stats = `<div class="gr-scroll"><table><thead><tr><th>모둠</th><th>인원</th><th>개인 사진</th><th>착용</th><th>리허설</th><th>공연</th></tr></thead><tbody>${Array.from({ length: u.groups }, (_, i) => { const g = i + 1, ms = D.students.filter((s) => s.cls === pick.cls && s.grp === g);
       const has = (k) => D.videos.some((x) => x.cls === pick.cls && x.grp === g && x.kind === k), team = D.photos.filter((p) => p.cls === pick.cls && p.grp === g && isTeam(p.kind)).length;
       const done = ms.filter((s) => ['making', 'part'].every((k) => D.photos.some((p) => p.student === s.id && p.kind === k))).length;
-      return `<tr><td><button class="link" data-un="grp" data-id="${g}">${g}모둠</button></td><td>${ms.length}명</td><td>${done} / ${ms.length}</td><td>${team}장</td><td>${has('rehearsal') ? '○' : '–'}</td><td>${has('show') ? '○' : '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
-    return `${top}<div class="card"><h3>반 ${clsSel} 모둠 ${grpSel}</h3>${stats}</div>
+      return `<tr><td><button class="link" data-un="grp" data-id="${g}">${g}모둠</button></td><td>${ms.length}</td><td>${done}/${ms.length}명</td><td>${team}장</td><td>${has('rehearsal') ? '○' : '–'}</td><td>${has('show') ? '○' : '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
+    return `${top}<div class="card"><div class="un-two"><label>반${clsSel}</label><label>모둠${grpSel}</label></div><p class="muted">개인 사진 = 필수 두 칸(제작 중 · 담당 부분)을 모두 낸 학생 수</p><div class="un-stats">${stats}</div></div>
       <div class="card"><h2>${clsName(pick.cls)} ${pick.grp}모둠 <span class="muted">${mates.length}명</span></h2>
         <h3>착용 전신 사진 <span class="pill">모둠</span></h3>${PHOTO_KINDS.filter((k) => k.team).map((k) => { const list = D.photos.filter((p) => inGrp(p) && p.kind === k.key);
           return `<p class="un-sub"><b>${esc(k.name)}</b></p>${list.map((p) => photoHtml(p, false, true)).join('') || '<p class="muted">아직 없음</p>'}`; }).join('')}
@@ -198,11 +198,11 @@ export async function mountUnit(el, me, bookId, toast) {
     const one = obsOne ? (obs ?? []).filter((o) => o.student === obsOne) : [], who = D.students.find((s) => s.id === obsOne);
     return `<div class="card"><h3>관찰 기록 <span class="pill">학생에게 보이지 않음</span></h3>
       <p class="note">이 기록은 <b>저널을 만든 선생님만</b> 볼 수 있습니다. 학생 화면 · 학생 내보내기 어디에도 나가지 않습니다. 기호를 누르면 바로 저장됩니다(한 번 더 누르면 지워짐).</p>
-      <div class="dy-row"><label>날짜(차시) <input type="date" id="un_obsday" value="${esc(obsDay)}"></label><label>반 ${clsSel}</label></div>
-      <div class="gr-scroll"><table class="un-obs"><thead><tr><th>모둠</th><th>학번</th><th>이름</th>${OBS.map(([, n]) => `<th>${n}</th>`).join('')}<th>메모</th></tr></thead><tbody>${list.map((s) => { const o = row(s.id);
-        return `<tr><td>${s.grp ?? '–'}</td><td>${esc(s.code)}</td><td><button class="link" data-un="obsOne" data-id="${esc(s.id)}">${esc(s.name)}</button></td>
-          ${OBS.map(([f]) => `<td class="un-marks">${Object.entries(MARK).map(([v, ch]) => `<button type="button" class="un-mark${o[f] === v ? ' on' : ''}" data-un="mark" data-id="${esc(s.id)}" data-f="${f}" data-v="${v}" aria-pressed="${o[f] === v}">${ch}</button>`).join('')}</td>`).join('')}
-          <td><input class="un-memo" data-id="${esc(s.id)}" maxlength="500" value="${esc(o.memo)}" placeholder="메모"></td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="un-two"><label>날짜(차시)<input type="date" id="un_obsday" value="${esc(obsDay)}"></label><label>반${clsSel}</label></div>
+      <div class="un-olist">${list.map((s) => { const o = row(s.id);
+        return `<div class="un-orow"><div class="un-owho"><small class="muted">${s.grp ? s.grp + '모둠' : '모둠 없음'} · ${esc(s.code)}</small><button class="link" data-un="obsOne" data-id="${esc(s.id)}">${esc(s.name)}</button></div>
+          ${OBS.map(([f, n]) => `<div class="un-ofield"><span>${n}</span><span class="un-marks">${Object.entries(MARK).map(([v, ch]) => `<button type="button" class="un-mark${o[f] === v ? ' on' : ''}" data-un="mark" data-id="${esc(s.id)}" data-f="${f}" data-v="${v}" aria-pressed="${o[f] === v}" aria-label="${n} ${ch}">${ch}</button>`).join('')}</span></div>`).join('')}
+          <input class="un-memo" data-id="${esc(s.id)}" maxlength="500" value="${esc(o.memo)}" placeholder="메모" aria-label="메모"></div>`; }).join('') || '<p class="muted">이 반에 가입한 학생이 아직 없습니다.</p>'}</div></div>
       ${who ? `<div class="card"><h3>${esc(who.code)} ${esc(who.name)} — 날짜순 모아 보기</h3>
         <div class="gr-scroll"><table><thead><tr><th>날짜</th>${OBS.map(([, n]) => `<th>${n}</th>`).join('')}<th>메모</th></tr></thead><tbody>${one.map((o) => `<tr><td>${esc(o.day)}</td>${OBS.map(([f]) => `<td>${MARK[o[f]] ?? ''}</td>`).join('')}<td>${esc(o.memo)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">아직 기록이 없습니다.</td></tr>'}</tbody></table></div></div>` : '<p class="muted">학생 이름을 누르면 그 학생의 기록을 날짜순으로 모아 봅니다.</p>'}`;
   }
