@@ -6,6 +6,8 @@
 import { jn, shift, clsOf, clsName, DEF_FIELDS, DEF_TITLE, driveBack, kindOf, sizeText, fileProblem, MAX_FILES } from './journal-api.js';
 import { SUBJECTS } from './notice-api.js';
 import { sure } from './ask.js';
+import { un } from './unit-api.js';
+import { mountUnit } from './unit.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dayLabel = (d) => { const [y, m, dd] = String(d).split('-').map(Number); return `${y}년 ${m}월 ${dd}일`; };
@@ -31,12 +33,16 @@ export async function journalHome(me) {
 
 export async function mountJournal(root, me) {
   let B, busy = false;
+  let U = [];               // 단원 제출 영역이 켜진 저널 [{ book, title, fresh }] (서버에 0033 을 아직 실행하지 않았으면 빈 목록)
+  const unitOf = (id) => U.find((u) => u.book === id);
   let v = { at: 'list' };   // 학생: list | write { book, day }   선생님: list | book { id, data, cls } | student { id, sid, data }  (+ form: 고치는 저널 또는 {})
   let hist = null;          // 학생: 지난 기록을 펼친 저널 id
   const $ = (id) => root.querySelector('#' + id);
   const toast = (m) => { const t = $('jn-toast'); if (!t) return; t.textContent = String(m?.message ?? m); t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 4000); };
   const load = async () => {
     B = await jn.boot(me);
+    U = await un.list(me).catch(() => []);
+    if (v.at === 'unit' && !B.books.some((b) => b.id === v.id)) v = { at: 'list' };
     if (v.at === 'book' || v.at === 'student') { if (!B.books.some((b) => b.id === v.id)) v = { at: 'list' }; else v.data = v.at === 'book' ? await jn.book(me, v.id) : await jn.student(me, v.id, v.sid); }
   };
   const act = async (work, done) => { if (busy) return; busy = true; try { await work(); await load(); draw(); if (done) toast(done); } catch (e) { toast(e); } finally { busy = false; } };
@@ -116,6 +122,8 @@ export async function mountJournal(root, me) {
         ${b.can ? '' : '<p class="note">지금은 새 기록을 쓸 수 없어요. 지난 기록은 볼 수 있어요.</p>'}
         <div class="dy-row">${b.can ? `<button class="btn" data-jn="write" data-id="${b.id}" data-day="${B.today}">${t ? '오늘 기록 고쳐 쓰기' : '오늘의 기록 쓰기'}</button>` : ''}
           <button class="btn ghost" data-jn="hist" data-id="${b.id}">${hist === b.id ? '지난 기록 접기' : `지금까지 쓴 내 기록 (${b.entries.length})`}</button></div>
+        ${unitOf(b.id) ? `<div class="un-door"><div><small>단원 제출 · 사진 · 영상 · 역할 분담</small><b>${esc(unitOf(b.id).title)}</b>${unitOf(b.id).fresh ? ` <span class="pill st-수정">새 피드백 ${unitOf(b.id).fresh}</span>` : ''}</div>
+          <button class="btn" data-jn="unit" data-id="${b.id}">제출하러 가기 →</button></div>` : ''}
         ${hist === b.id ? (b.entries.map((e) => entryHtml(b, e)).join('') || '<p class="muted">아직 쓴 기록이 없어요.</p>') : ''}</div>`; }).join('');
   }
   function sWrite() {
@@ -182,7 +190,9 @@ export async function mountJournal(root, me) {
     return `<button class="btn small ghost" data-jn="home">← 저널 목록으로</button>
       <div class="card"><p class="jn-eyebrow">프로세스 저널 · ${esc(b.subject)}</p><h2>${esc(b.title)}</h2>
         <p class="muted">${esc(clsList(b))} · ${b.open ? '학생에게 보이는 중' : '학생에게 숨김'} · 쓴 학생 ${b.writers}명 · 기록 ${b.entries}개${b.waiting ? ` · 피드백 전 ${b.waiting}개` : ''}</p>
-        <div class="dy-row"><button class="btn small ghost" data-jn="edit">교과 · 양식 · 대상 반 고치기</button><button class="btn small ghost" data-jn="toggle">${b.open ? '학생에게 숨기기' : '학생에게 보이기'}</button><button class="btn small danger" data-jn="remove">지우기</button></div></div>
+        <div class="dy-row"><button class="btn small ghost" data-jn="edit">교과 · 양식 · 대상 반 고치기</button><button class="btn small ghost" data-jn="toggle">${b.open ? '학생에게 숨기기' : '학생에게 보이기'}</button><button class="btn small danger" data-jn="remove">지우기</button></div>
+        <div class="un-door"><div><small>단원 제출 영역 · 사진 · 영상 · 역할 분담 · 피드백 · 관찰 기록</small><b>${unitOf(b.id) ? esc(unitOf(b.id).title) : '아직 만들지 않았어요'}</b></div>
+          <button class="btn small" data-jn="unit" data-id="${b.id}">${unitOf(b.id) ? '열기' : '만들기'}</button></div></div>
       ${v.form ? formHtml() : ''}
       ${keys.length > 1 ? `<div class="sg-tabs jn-tabs" role="tablist">${tab('', `모든 반 (${all.length}명)`)}${keys.map((k) => tab(k, `${clsName(k)} (${all.filter((s) => clsOf(s.code) === k).length}명)`)).join('')}</div>` : ''}
       ${shown.map((k) => { const list = all.filter((s) => clsOf(s.code) === k), wrote = list.filter((s) => s.entries).length, wait = list.reduce((n, s) => n + s.waiting, 0);
@@ -203,6 +213,10 @@ export async function mountJournal(root, me) {
   }
 
   function draw() {
+    if (v.at === 'unit') {      // 단원 제출 영역은 unit.js 가 그린다
+      root.innerHTML = `<button class="btn small ghost" data-jn="${B.role === 'student' ? 'home' : 'backBook'}">← ${B.role === 'student' ? '저널 목록으로' : esc(bookOf(v.id)?.title ?? '저널로')}</button><div id="jn-unit"></div><div class="dy-toast" id="jn-toast" role="status"></div>`;
+      mountUnit($('jn-unit'), me, v.id, toast); return;
+    }
     const html = B.role === 'student' ? (v.at === 'write' ? sWrite() : sList()) : v.at === 'book' ? tBook() : v.at === 'student' ? tStudent() : tList();
     root.innerHTML = html + '<div class="dy-toast" id="jn-toast" role="status"></div>';
     hydrate();
@@ -224,6 +238,7 @@ export async function mountJournal(root, me) {
     cancel: () => { v.form = null; draw(); },
     saveBook: () => { const p = readForm(); act(async () => { const id = await jn.saveBook(me, p); v = { at: 'book', id: p.id ?? id }; }, p.id ? '저널을 고쳤어요' : '저널을 만들었어요. 대상 반 학생의 첫 화면에 뜹니다'); },
     open: (id) => act(async () => { v = { at: 'book', id }; }),
+    unit: (id) => { v = { at: 'unit', id }; draw(); scrollTo(0, 0); },
     cls: (id) => { v.cls = id || null; draw(); },
     toggle: () => { const b = bookOf(v.id); act(() => jn.saveBook(me, { ...b, open: !b.open }), b.open ? '학생에게 숨겼어요' : '학생에게 보이게 했어요'); },
     remove: () => { const b = bookOf(v.id); if (sure(`'${b.subject} · ${b.title}' 저널을 지울까요?\n학생이 쓴 기록 ${b.entries}개와 피드백이 모두 지워지고 되돌릴 수 없습니다.`)) act(async () => { await jn.removeBook(me, b.id); v = { at: 'list' }; }, '지웠어요'); },

@@ -1,0 +1,247 @@
+// 프로세스 저널 · 단원 제출 영역 화면 ("사라지는 생명을 입다" 같은 모둠 프로젝트)
+//   학생  : 모둠 고르기 → 사진 종류별로 올리기(촬영 안내 · 한 줄 설명) → 영상 올리기 → 역할 분담표(자기 줄만) → 선생님 피드백 읽기
+//   선생님: 설정 · 모둠 구성 / 제출물 보기 · 피드백 · 영상 올리기 / 관찰 기록(저널을 만든 선생님만, 학생에게 보이지 않음)
+//   저널 화면(journal.js)이 mountUnit 을 불러 자기 화면 안에 그린다. 기존 저널 기록은 건드리지 않는다
+import { un, shrink, problem, PHOTO_KINDS, VIDEO_KINDS, ROLES, TARGETS, VIDEO_MAX } from './unit-api.js';
+import { clsName, sizeText } from './journal-api.js';
+import { sure } from './ask.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MARK = { o: '○', t: '△', x: '×' }, OBS = [['part', '참여'], ['skill', '기능 · 기법'], ['safe', '안전']];
+const isTeam = (k) => ['front', 'side', 'back'].includes(k);
+const targetOf = (k) => (isTeam(k) ? 'team' : k);
+
+export async function mountUnit(el, me, bookId, toast) {
+  let D, busy = false;
+  let tab = 'work';                 // 선생님: set | work | obs
+  let pick = { cls: '', grp: 1 };   // 선생님: 보고 있는 반 · 모둠
+  let obs = null, obsDay = '', obsOne = '';      // 관찰 기록 (선생님만)
+  const ups = {};                   // 칸마다 올리는 중인 상태 { text, pct, retry }
+  const thumbs = new Map();
+  const $$ = (sel) => [...el.querySelectorAll(sel)];
+  const load = async () => {
+    D = await un.boot(me, bookId);
+    if (D.role === 'teacher') {
+      const keys = [...new Set(D.students.map((s) => s.cls))].sort();
+      if (!keys.includes(pick.cls)) pick.cls = keys[0] ?? '';
+      if (!obsDay) obsDay = D.today;
+      if (tab === 'obs' && D.owner) obs = await un.obs(me, bookId);
+      if (!D.unit) tab = 'set';
+    }
+  };
+  const act = async (work, done) => { if (busy) return; busy = true; try { await work(); await load(); draw(); if (done) toast(done); } catch (e) { toast(e); } finally { busy = false; } };
+  const hydrate = () => $$('[data-uthumb]').forEach((b) => {
+    const id = b.dataset.uthumb;
+    if (!thumbs.has(id)) thumbs.set(id, un.thumb(me, id).then((x) => (x ? URL.createObjectURL(x) : null)).catch(() => null));
+    thumbs.get(id).then((url) => { if (url && b.isConnected) { b.style.backgroundImage = `url("${url}")`; b.classList.add('has'); } });
+  });
+
+  // ── 크게 보기 · 재생
+  function dialog(title) {
+    const d = document.createElement('dialog'); d.className = 'ask jn-view';
+    d.innerHTML = `<p class="jn-vname"><b>${esc(title)}</b></p><div class="jn-stage"><p class="muted jn-wait">불러오는 중…</p></div><div class="ask-row"><span class="jn-vlink"></span><button type="button" class="btn ghost" data-x>닫기</button></div>`;
+    const st = { d, stage: d.querySelector('.jn-stage'), closed: false, url: '' };
+    const close = () => { st.closed = true; d.close(); d.remove(); if (st.url) URL.revokeObjectURL(st.url); };
+    d.querySelector('[data-x]').onclick = close; d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+    document.body.append(d); d.showModal(); return st;
+  }
+  async function inPage(st, kindT, id) {      // 화면 안으로 파일을 받아 와서 보여 준다
+    try {
+      const { blob } = await un.blob(me, kindT, id, (p) => { const w = st.stage.querySelector('.jn-wait'); if (w) w.textContent = `불러오는 중… ${Math.round(p * 100)}%`; });
+      if (st.closed) return; st.url = URL.createObjectURL(blob);
+      st.stage.innerHTML = kindT === 'video' ? `<video src="${st.url}" controls playsinline autoplay></video>` : `<img src="${st.url}" alt="">`;
+    } catch (e) { st.stage.innerHTML = `<p class="note">${esc(e.message ?? e)}</p>`; }
+  }
+  function viewPhoto(id) { const f = D.photos.find((x) => x.id === id); if (f) inPage(dialog(f.name), 'photo', id); }
+  async function playVideo(id) {
+    const f = D.videos.find((x) => x.id === id); if (!f) return;
+    const st = dialog(`${f.name} · ${sizeText(f.size)}`);
+    let r = { url: '', why: '' }; try { r = await un.play(me, id); } catch (e) { r = { url: '', why: e.message ?? String(e) }; }
+    if (st.closed) return;
+    if (r.url) {
+      st.stage.innerHTML = `<iframe class="un-player" src="${esc(r.url)}" allow="autoplay; fullscreen" allowfullscreen></iframe>
+        <p class="muted">구글 드라이브에서 재생합니다. 화면이 안 나오면 이 브라우저에 <b>학교 구글 계정</b>으로 로그인했는지 확인해 주세요. 방금 올린 영상은 구글이 준비하는 데 몇 분 걸릴 수 있어요.</p>
+        <button type="button" class="btn small ghost" data-here>그래도 안 나오면 여기서 받아서 보기 (${sizeText(f.size)})</button>`;
+      st.stage.querySelector('[data-here]').onclick = () => { st.stage.innerHTML = '<p class="muted jn-wait">불러오는 중…</p>'; inPage(st, 'video', id); };
+    } else {
+      if (r.why) st.stage.innerHTML = `<p class="note">${esc(r.why)}</p><p class="muted jn-wait">대신 여기로 받아 와서 재생합니다…</p>`;
+      inPage(st, 'video', id);
+    }
+  }
+
+  // ── 올리기 (slot: 진행 상태를 보여 줄 칸 이름)
+  async function send(slot, kind, files, at = {}, replaceId = '') {
+    if (busy || !files.length) return; busy = true;
+    const errs = []; let ok = 0;
+    const show = () => { const box = el.querySelector(`[data-up="${slot}"]`); if (box) box.innerHTML = upHtml(slot); };
+    for (const [i, raw] of files.entries()) {
+      const bad = problem(kind, raw); if (bad) { errs.push(`${raw.name}: ${bad}`); continue; }
+      const video = kind === 'rehearsal' || kind === 'show', file = video ? raw : await shrink(raw);
+      const say = (p) => { ups[slot] = { pct: Math.round(p * 100), text: `${files.length > 1 ? `${i + 1} / ${files.length} · ` : ''}${raw.name} · ${sizeText(file.size)}` }; show(); };
+      say(0);
+      try {
+        await un.upload(me, bookId, kind, file, say, at, ups[slot]?.resume ?? null); ok++; delete ups[slot];
+        if (replaceId) { try { await un.remove(me, 'photo', replaceId); } catch { /* 새 사진은 올라갔다 */ } }
+      } catch (e) {
+        errs.push(`${raw.name}: ${e.message ?? e}`);
+        // 영상은 [이어 올리기]로 끊긴 데서부터 다시 보낼 수 있게 파일을 기억해 둔다
+        if (video) { ups[slot] = { fail: e.message ?? String(e), retry: () => { const r = ups[slot]; ups[slot] = { resume: r.resume }; send(slot, kind, [raw], at); }, resume: e.resume ?? null }; }
+        else delete ups[slot];
+      }
+    }
+    try { await load(); } catch { /* 다음에 열 때 보인다 */ }
+    busy = false; draw();
+    toast(errs.length ? `${ok ? `${ok}개는 올렸어요. ` : ''}올리지 못한 것 — ${errs.join(' / ')}` : `${ok}개를 올렸어요`);
+  }
+  const upHtml = (slot) => { const u = ups[slot]; if (!u) return '';
+    return u.fail ? `<p class="note">${esc(u.fail)}</p><button type="button" class="btn small" data-un="retry" data-id="${esc(slot)}">${u.resume ? '이어 올리기' : '다시 시도'}</button>`
+      : `<div class="jn-bar"><i style="width:${u.pct ?? 0}%"></i></div><small>${esc(u.text ?? '')} · ${u.pct ?? 0}%</small>`; };
+  const upBox = (slot) => `<div class="jn-up" data-up="${esc(slot)}" role="status">${upHtml(slot)}</div>`;
+
+  // ── 함께 쓰는 조각
+  const noteHtml = (n) => (n ? `<div class="jn-fb${n.fresh ? ' un-new' : ''}"><b>선생님 피드백${n.at ? ' · ' + esc(n.at) : ''}${n.fresh ? ' <span class="pill st-수정">새 피드백</span>' : ''}</b><p>${esc(n.text)}</p></div>` : '');
+  const photoHtml = (p, mine, staff) => `<div class="un-photo"><button type="button" class="jn-thumb" data-un="photo" data-id="${esc(p.id)}" data-uthumb="${esc(p.id)}" title="눌러서 크게 보기"><span>사진</span></button>
+      <div class="un-pmeta">${mine ? `<input class="un-note" data-id="${esc(p.id)}" maxlength="200" value="${esc(p.note)}" placeholder="이 사진에서 내가 만든 부분과 쓴 재료 · 기법">`
+        : `<p>${p.note ? esc(p.note) : '<span class="muted">설명 없음</span>'}</p>`}
+        <small class="muted">${esc(p.by)} · ${esc(p.at)} · ${sizeText(p.size)}</small>
+        ${mine ? `<span class="un-pbtn"><label class="link un-swap">교체<input type="file" accept="image/*" data-swap="${esc(p.id)}" data-kind="${esc(p.kind)}"></label><button type="button" class="link" data-un="delPhoto" data-id="${esc(p.id)}">지우기</button></span>`
+          : staff ? `<span class="un-pbtn"><button type="button" class="link" data-un="delPhoto" data-id="${esc(p.id)}">지우기</button></span>` : ''}</div></div>`;
+  const videoBlock = (k, list, staff, slot, canUp) => { const [top, ...old] = list;
+    return `<div class="un-kind"><h3>${esc(k.name)} <span class="pill">모둠</span></h3><p class="muted">${esc(k.tip)}</p>
+      ${top ? `<div class="un-video"><button type="button" class="btn small" data-un="play" data-id="${esc(top.id)}">▶ 대표 영상 재생</button>
+          <small class="muted">${esc(top.name)} · ${sizeText(top.size)} · ${esc(top.by)} · ${esc(top.at)}</small>${staff ? `<button type="button" class="link" data-un="delVideo" data-id="${esc(top.id)}">지우기</button>` : ''}</div>` : '<p class="muted">아직 올린 영상이 없어요.</p>'}
+      ${old.length ? `<details class="un-old"><summary>이전 버전 ${old.length}개</summary>${old.map((x) => `<div class="un-video"><button type="button" class="btn small ghost" data-un="play" data-id="${esc(x.id)}">▶ 재생</button>
+          <small class="muted">${esc(x.name)} · ${sizeText(x.size)} · ${esc(x.by)} · ${esc(x.at)}</small>${staff ? `<button type="button" class="link" data-un="delVideo" data-id="${esc(x.id)}">지우기</button>` : ''}</div>`).join('')}</details>` : ''}
+      ${canUp ? `<div class="dy-row"><label class="btn ghost small jn-pick">${top ? '새 영상으로 다시 올리기' : '+ 영상 고르기'}<input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" data-pick="${esc(k.key)}" data-slot="${esc(slot)}"></label></div>` : ''}
+      ${upBox(slot)}</div>`; };
+  const VIDEO_HINT = `<p class="note">형식 <b>mp4 · mov</b>, 한 파일 <b>${Math.round(VIDEO_MAX / 1048576)}MB</b> 까지. <b>가로로 세워 720p로 찍으면 빨리 올라가요.</b> 올리는 동안 이 화면을 닫지 마세요. 다시 올려도 이전 영상은 '이전 버전'으로 남아요.</p>`;
+  const rolesText = (r) => [...(r.roles ?? []).filter((x) => x !== '기타'), ...((r.roles ?? []).includes('기타') ? [r.etc ? `기타(${r.etc})` : '기타'] : [])].join(', ');
+
+  // ── 학생
+  function sHtml() {
+    const m = D.me, note = (t) => noteHtml(D.notes.find((n) => n.target === t));
+    const head = `<div class="card"><p class="jn-eyebrow">단원 제출 · ${esc(D.unit.by || '담당')} 선생님</p><h2>${esc(D.unit.title)}</h2>
+      <p>${esc(m.code)} ${esc(m.name)} · ${clsName(m.cls)}${m.grp ? ` · <b>${m.grp}모둠</b>` : ''}</p>
+      <p class="note">여기에 올린 사진 · 영상은 <b>선생님이 볼 수 있고</b>, 모둠 칸에 올린 것은 <b>같은 모둠 친구</b>에게도 보여요. 다른 모둠에게는 보이지 않아요.</p></div>`;
+    if (!m.grp) return `${head}<div class="card"><h3>먼저 우리 모둠을 골라요</h3><p class="muted">반은 학번으로 정해져요(${clsName(m.cls)}). 모둠은 <b>한 번만</b> 고를 수 있어요. 잘못 골랐으면 선생님께 말씀드려요.</p>
+      <div class="dy-row un-groups">${Array.from({ length: D.unit.groups }, (_, i) => `<button type="button" class="btn ghost" data-un="join" data-id="${i + 1}">${i + 1}모둠</button>`).join('')}</div></div>`;
+    if (!D.drive) return `${head}<div class="card"><p class="note">선생님이 아직 구글 드라이브를 연결하지 않아 사진 · 영상을 올릴 수 없어요. 선생님께 말씀드려요.</p></div>`;
+    const photos = PHOTO_KINDS.map((k) => { const list = D.photos.filter((p) => p.kind === k.key);
+      return `<div class="un-kind"><h3>${esc(k.name)} <span class="pill">${k.who}</span> <span class="pill ${k.must ? 'st-수정' : ''}">${k.must ? '필수' : '선택'}</span>${list.length ? ' <span class="pill mint">올림</span>' : ''}</h3>
+        <p class="muted">📷 ${esc(k.tip)}${k.team ? ' · 모둠원 중 한 명이 올리면 같은 모둠 모두에게 보여요' : ''}</p>
+        ${list.map((p) => photoHtml(p, p.mine, false)).join('')}
+        <div class="dy-row"><label class="btn ghost small jn-pick">+ 사진 고르기<input type="file" accept="image/*" multiple data-pick="${k.key}" data-slot="${k.key}"></label></div>${upBox(k.key)}
+        ${k.key === 'back' ? note('team') : isTeam(k.key) ? '' : note(k.key)}</div>`; }).join('');
+    const videos = VIDEO_KINDS.map((k) => videoBlock(k, D.videos.filter((x) => x.kind === k.key), false, k.key, true) + note(k.key)).join('');
+    const mine = D.members.find((x) => x.mine) ?? { roles: [], etc: '', did: '' };
+    const roles = `<div class="gr-scroll"><table><thead><tr><th>이름</th><th>맡은 역할</th><th>내가 한 일 (한두 줄)</th></tr></thead><tbody>${D.members.map((r) => (r.mine
+      ? `<tr class="un-me"><td><b>${esc(r.name)}</b> <span class="pill mint">나</span></td>
+          <td>${ROLES.map((x) => `<label class="check"><input type="checkbox" class="un-role" value="${esc(x)}" ${mine.roles.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}
+            <input id="un_etc" maxlength="40" placeholder="기타를 골랐으면 직접 적기" value="${esc(mine.etc)}"></td>
+          <td><textarea id="un_did" maxlength="300" rows="3" placeholder="예: 내레이션 대본을 쓰고 발표 때 읽었다">${esc(mine.did)}</textarea>
+            <button type="button" class="btn small" data-un="saveRole">내 줄 저장</button></td></tr>`
+      : `<tr><td>${esc(r.name)}</td><td>${esc(rolesText(r)) || '<span class="muted">아직 없음</span>'}</td><td>${esc(r.did) || '<span class="muted">아직 없음</span>'}</td></tr>`)).join('')}</tbody></table></div>`;
+    return `${head}
+      <div class="card"><h2>1. 작품 사진</h2><p class="muted">사진마다 <b>한 줄 설명</b>을 적어요: 이 사진에서 내가 만든 부분과 쓴 재료 · 기법. 사진은 올릴 때 자동으로 알맞은 크기로 줄어들어요.</p>${photos}</div>
+      <div class="card"><h2>2. 영상 <span class="pill">모둠</span></h2>${VIDEO_HINT}${videos}</div>
+      <div class="card"><h2>3. 공연 역할 분담표 <span class="pill">${m.grp}모둠</span></h2><p class="muted">내 줄만 고칠 수 있어요. 역할은 여러 개 골라도 돼요.</p>${roles}${note('roles')}</div>`;
+  }
+
+  // ── 선생님
+  function tHtml() {
+    const u = D.unit, tabBtn = (k, label) => `<button class="sg-tab${tab === k ? ' on' : ''}" data-un="tab" data-id="${k}">${label}</button>`;
+    const keys = [...new Set(D.students.map((s) => s.cls))].sort();
+    const clsSel = `<select data-pick-cls>${keys.map((k) => `<option value="${esc(k)}" ${pick.cls === k ? 'selected' : ''}>${clsName(k)}</option>`).join('')}</select>`;
+    const top = `<div class="card"><p class="jn-eyebrow">단원 제출 영역</p><h2>${esc(u?.title ?? '아직 만들지 않았습니다')} ${u ? (u.open ? '<span class="pill mint">학생에게 보임</span>' : '<span class="pill">숨김</span>') : ''}</h2>
+      ${D.drive ? '' : '<p class="note">구글 드라이브가 연결되어 있지 않아 학생이 사진 · 영상을 올릴 수 없습니다. 저널 목록 화면에서 먼저 연결해 주세요.</p>'}</div>
+      ${u ? `<div class="sg-tabs" role="tablist">${tabBtn('work', '제출물 · 피드백')}${tabBtn('set', '설정 · 모둠 구성')}${D.owner ? tabBtn('obs', '관찰 기록 (선생님만)') : ''}</div>` : ''}`;
+    if (tab === 'set' || !u) {
+      return `${top}<div class="card rs-form"><h3>${u ? '설정' : '단원 제출 영역 만들기'}</h3>
+        <label for="un_title">단원 이름 <span class="muted">(드라이브 폴더 이름이 됩니다)</span></label><input id="un_title" maxlength="60" value="${esc(u?.title ?? '사라지는 생명을 입다')}">
+        <label for="un_groups">반마다 모둠 수</label><input id="un_groups" type="number" min="1" max="12" value="${u?.groups ?? 6}">
+        <label class="check"><input type="checkbox" id="un_open" ${u?.open === false ? '' : 'checked'}> 학생 화면에 보이기</label>
+        <p class="muted">파일은 내 구글 드라이브의 <b>회현 아고라 프로세스 저널 › 단원 이름 › 반 › 모둠 › 사진 / 영상</b> 폴더에 저장됩니다. 폴더는 처음 올릴 때 자동으로 만들어집니다.</p>
+        <div class="dy-row"><button class="btn" data-un="saveUnit">${u ? '저장' : '만들기'}</button></div></div>
+        ${u ? `<div class="card"><h3>모둠 구성 ${clsSel}</h3><p class="muted">학생이 모둠을 한 번 고르면 여기 나타납니다. 잘못 골랐으면 여기서 바꿔 주세요.</p>
+          <div class="gr-scroll"><table><thead><tr><th>학번</th><th>이름</th><th>모둠</th></tr></thead><tbody>${D.students.filter((s) => s.cls === pick.cls).map((s) => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td>
+            <td><select data-setgrp="${esc(s.id)}"><option value="0">아직 없음</option>${Array.from({ length: u.groups }, (_, i) => `<option value="${i + 1}" ${s.grp === i + 1 ? 'selected' : ''}>${i + 1}모둠</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+    }
+    if (tab === 'obs') return top + obsHtml(keys, clsSel);
+    // 제출물 · 피드백
+    const grpSel = `<select data-pick-grp>${Array.from({ length: u.groups }, (_, i) => `<option value="${i + 1}" ${pick.grp === i + 1 ? 'selected' : ''}>${i + 1}모둠</option>`).join('')}</select>`;
+    const mates = D.students.filter((s) => s.cls === pick.cls && s.grp === pick.grp);
+    const inGrp = (x) => x.cls === pick.cls && x.grp === pick.grp, slot = (k) => `t-${k}`;
+    const fb = (s, t, label) => { const n = D.notes.find((x) => x.student === s.id && x.target === t);
+      return `<div class="un-fbrow"><label for="un_fb_${esc(s.id)}_${t}">${esc(label)} 피드백${n ? ` <span class="muted">· ${esc(n.at)}</span>` : ''}</label>
+        <textarea id="un_fb_${esc(s.id)}_${t}" rows="2" maxlength="2000" placeholder="학생 화면에 '선생님 피드백'으로 보입니다">${esc(n?.text ?? '')}</textarea>
+        <button type="button" class="btn small ghost" data-un="fb" data-id="${esc(s.id)}" data-t="${t}">저장</button></div>`; };
+    const stats = `<div class="gr-scroll"><table><thead><tr><th>모둠</th><th>인원</th><th>개인 사진 낸 학생</th><th>착용 사진</th><th>리허설</th><th>공연</th></tr></thead><tbody>${Array.from({ length: u.groups }, (_, i) => { const g = i + 1, ms = D.students.filter((s) => s.cls === pick.cls && s.grp === g);
+      const has = (k) => D.videos.some((x) => x.cls === pick.cls && x.grp === g && x.kind === k), team = D.photos.filter((p) => p.cls === pick.cls && p.grp === g && isTeam(p.kind)).length;
+      const done = ms.filter((s) => ['making', 'part'].every((k) => D.photos.some((p) => p.student === s.id && p.kind === k))).length;
+      return `<tr><td><button class="link" data-un="grp" data-id="${g}">${g}모둠</button></td><td>${ms.length}명</td><td>${done} / ${ms.length}</td><td>${team}장</td><td>${has('rehearsal') ? '○' : '–'}</td><td>${has('show') ? '○' : '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
+    return `${top}<div class="card"><h3>반 ${clsSel} 모둠 ${grpSel}</h3>${stats}</div>
+      <div class="card"><h2>${clsName(pick.cls)} ${pick.grp}모둠 <span class="muted">${mates.length}명</span></h2>
+        <h3>착용 전신 사진 <span class="pill">모둠</span></h3>${PHOTO_KINDS.filter((k) => k.team).map((k) => { const list = D.photos.filter((p) => inGrp(p) && p.kind === k.key);
+          return `<p class="un-sub"><b>${esc(k.name)}</b></p>${list.map((p) => photoHtml(p, false, true)).join('') || '<p class="muted">아직 없음</p>'}`; }).join('')}
+        <h3>영상</h3>${VIDEO_HINT}${VIDEO_KINDS.map((k) => videoBlock(k, D.videos.filter((x) => inGrp(x) && x.kind === k.key), true, slot(k.key), D.drive)).join('')}
+        <h3>역할 분담표</h3><div class="gr-scroll"><table><thead><tr><th>이름</th><th>맡은 역할</th><th>내가 한 일</th></tr></thead><tbody>${mates.map((s) => { const r = D.roles.find((x) => x.student === s.id) ?? {};
+          return `<tr><td>${esc(s.code)} ${esc(s.name)}</td><td>${esc(rolesText(r)) || '<span class="muted">–</span>'}</td><td>${esc(r.did ?? '') || '<span class="muted">–</span>'}</td></tr>`; }).join('') || '<tr><td colspan="3" class="muted">이 모둠을 고른 학생이 아직 없습니다.</td></tr>'}</tbody></table></div></div>
+      ${mates.map((s) => `<details class="card un-stu"><summary><b>${esc(s.code)} ${esc(s.name)}</b> <span class="muted">개인 사진 ${D.photos.filter((p) => p.student === s.id && !isTeam(p.kind)).length}장 · 피드백 ${D.notes.filter((n) => n.student === s.id).length}개</span></summary>
+        ${PHOTO_KINDS.filter((k) => !k.team).map((k) => `<p class="un-sub"><b>${esc(k.name)}</b> <span class="muted">${k.must ? '필수' : '선택'}</span></p>
+          ${D.photos.filter((p) => p.student === s.id && p.kind === k.key).map((p) => photoHtml(p, false, true)).join('') || '<p class="muted">아직 없음</p>'}${fb(s, k.key, k.name)}`).join('')}
+        ${[['team', '착용 전신 사진'], ['rehearsal', '리허설 영상'], ['show', '공연 영상'], ['roles', '역할 분담']].map(([t, label]) => fb(s, t, label)).join('')}</details>`).join('')}`;
+  }
+  // 관찰 기록: 날짜를 고르고 학생 줄마다 기호를 눌러 바로 저장한다
+  function obsHtml(keys, clsSel) {
+    const list = D.students.filter((s) => s.cls === pick.cls).sort((a, b) => (a.grp ?? 99) - (b.grp ?? 99) || a.code.localeCompare(b.code));
+    const row = (sid) => (obs ?? []).find((o) => o.student === sid && o.day === obsDay) ?? { part: '', skill: '', safe: '', memo: '' };
+    const one = obsOne ? (obs ?? []).filter((o) => o.student === obsOne) : [], who = D.students.find((s) => s.id === obsOne);
+    return `<div class="card"><h3>관찰 기록 <span class="pill">학생에게 보이지 않음</span></h3>
+      <p class="note">이 기록은 <b>저널을 만든 선생님만</b> 볼 수 있습니다. 학생 화면 · 학생 내보내기 어디에도 나가지 않습니다. 기호를 누르면 바로 저장됩니다(한 번 더 누르면 지워짐).</p>
+      <div class="dy-row"><label>날짜(차시) <input type="date" id="un_obsday" value="${esc(obsDay)}"></label><label>반 ${clsSel}</label></div>
+      <div class="gr-scroll"><table class="un-obs"><thead><tr><th>모둠</th><th>학번</th><th>이름</th>${OBS.map(([, n]) => `<th>${n}</th>`).join('')}<th>메모</th></tr></thead><tbody>${list.map((s) => { const o = row(s.id);
+        return `<tr><td>${s.grp ?? '–'}</td><td>${esc(s.code)}</td><td><button class="link" data-un="obsOne" data-id="${esc(s.id)}">${esc(s.name)}</button></td>
+          ${OBS.map(([f]) => `<td class="un-marks">${Object.entries(MARK).map(([v, ch]) => `<button type="button" class="un-mark${o[f] === v ? ' on' : ''}" data-un="mark" data-id="${esc(s.id)}" data-f="${f}" data-v="${v}" aria-pressed="${o[f] === v}">${ch}</button>`).join('')}</td>`).join('')}
+          <td><input class="un-memo" data-id="${esc(s.id)}" maxlength="500" value="${esc(o.memo)}" placeholder="메모"></td></tr>`; }).join('')}</tbody></table></div></div>
+      ${who ? `<div class="card"><h3>${esc(who.code)} ${esc(who.name)} — 날짜순 모아 보기</h3>
+        <div class="gr-scroll"><table><thead><tr><th>날짜</th>${OBS.map(([, n]) => `<th>${n}</th>`).join('')}<th>메모</th></tr></thead><tbody>${one.map((o) => `<tr><td>${esc(o.day)}</td>${OBS.map(([f]) => `<td>${MARK[o[f]] ?? ''}</td>`).join('')}<td>${esc(o.memo)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">아직 기록이 없습니다.</td></tr>'}</tbody></table></div></div>` : '<p class="muted">학생 이름을 누르면 그 학생의 기록을 날짜순으로 모아 봅니다.</p>'}`;
+  }
+
+  function draw() { el.innerHTML = D.role === 'student' ? sHtml() : tHtml(); hydrate(); }
+  const obsPut = (sid, change) => { const cur = (obs ?? []).find((o) => o.student === sid && o.day === obsDay) ?? { part: '', skill: '', safe: '', memo: '' };
+    return act(() => un.obsSave(me, bookId, sid, obsDay, { ...cur, ...change })); };
+  const acts = {
+    join: (g) => { if (sure(`${g}모둠으로 정할까요?\n모둠은 한 번만 고를 수 있어요.`)) act(() => un.join(me, bookId, Number(g)), `${g}모둠으로 정했어요`); },
+    photo: (id) => viewPhoto(id),
+    play: (id) => playVideo(id),
+    delPhoto: (id) => { if (sure('이 사진을 지울까요?\n되돌릴 수 없습니다.')) act(() => un.remove(me, 'photo', id), '사진을 지웠어요'); },
+    delVideo: (id) => { if (sure('이 영상을 지울까요?\n드라이브에서도 휴지통으로 가고 학생 화면에서 사라집니다.')) act(() => un.remove(me, 'video', id), '영상을 지웠어요'); },
+    retry: (slot) => ups[slot]?.retry?.(),
+    saveRole: () => { const roles = $$('.un-role:checked').map((x) => x.value), etc = el.querySelector('#un_etc').value, did = el.querySelector('#un_did').value; act(() => un.role(me, bookId, roles, etc, did), '내 역할을 저장했어요'); },
+    tab: (k) => { tab = k; act(async () => {}); },
+    grp: (g) => { pick.grp = Number(g); draw(); },
+    saveUnit: () => { const p = { title: el.querySelector('#un_title').value, groups: Number(el.querySelector('#un_groups').value), open: el.querySelector('#un_open').checked }; act(async () => { await un.save(me, bookId, p); tab = 'set'; }, '저장했어요'); },
+    fb: (sid, b) => { const t = b.dataset.t, text = el.querySelector(`#un_fb_${CSS.escape(sid)}_${t}`).value; const open = $$('details.un-stu[open] summary b').map((x) => x.textContent);
+      act(() => un.note(me, bookId, sid, t, text), text.trim() ? '피드백을 남겼어요. 학생 화면에 보입니다' : '피드백을 지웠어요').then(() => $$('details.un-stu').forEach((d) => { if (open.includes(d.querySelector('summary b').textContent)) d.open = true; })); },
+    mark: (sid, b) => { const cur = (obs ?? []).find((o) => o.student === sid && o.day === obsDay); obsPut(sid, { [b.dataset.f]: cur?.[b.dataset.f] === b.dataset.v ? '' : b.dataset.v }); },
+    obsOne: (sid) => { obsOne = obsOne === sid ? '' : sid; draw(); },
+  };
+  el.onclick = (e) => { const b = e.target.closest('[data-un]'); if (b) acts[b.dataset.un](b.dataset.id, b); };
+  el.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.pick) { const at = D.role === 'teacher' ? { cls: pick.cls, grp: pick.grp } : {}; send(t.dataset.slot, t.dataset.pick, [...t.files], at); }
+    else if (t.dataset.swap) send(t.dataset.kind, t.dataset.kind, [...t.files].slice(0, 1), {}, t.dataset.swap);
+    else if (t.classList.contains('un-note')) act(() => un.photoNote(me, t.dataset.id, t.value), '설명을 저장했어요');
+    else if (t.dataset.setgrp) act(() => un.setGroup(me, bookId, t.dataset.setgrp, Number(t.value)), '모둠을 바꿨어요');
+    else if ('pickCls' in t.dataset) { pick.cls = t.value; draw(); }
+    else if ('pickGrp' in t.dataset) { pick.grp = Number(t.value); draw(); }
+    else if (t.id === 'un_obsday' && t.value) { obsDay = t.value; draw(); }
+    else if (t.classList.contains('un-memo')) obsPut(t.dataset.id, { memo: t.value });
+  };
+
+  el.innerHTML = '<div class="card">불러오는 중…</div>';
+  try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2>단원 제출 영역을 열 수 없어요</h2><p>${esc(e.message ?? e)}</p><p class="muted">서버에 0033_journal_unit.sql 을 아직 실행하지 않았다면 먼저 실행해 주세요.</p></div>`; return; }
+  draw();
+  // 학생이 열어 보면 새 피드백 표시를 끈다 (이번 화면에는 '새 피드백'이 그대로 보인다)
+  if (D.role === 'student' && D.notes.some((n) => n.fresh)) un.seen(me, bookId).catch(() => {});
+}

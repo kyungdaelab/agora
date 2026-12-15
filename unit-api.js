@@ -1,0 +1,205 @@
+// 프로세스 저널 · 단원 제출 영역의 자료를 읽고 쓰는 곳. 화면(unit.js)은 여기 함수만 부른다.
+//   연습 모드: 이 브라우저에만 저장 (꾸며 낸 예시)
+//   실제 서버: db/0033_journal_unit.sql 의 jn_unit_… 함수와 서버 함수 journal-drive
+//   선생님 관찰 기록(obs)은 선생님 전용 함수로만 읽는다. 학생이 받는 자료(boot)에는 들어 있지 않다
+import { DEMO, rpc } from './api.js';
+import { jn, drive, pushFile, clsOf, clsName, today } from './journal-api.js';
+
+const fail = (m) => { throw new Error(m); };
+const MB = 1048576;
+// 사진 칸: team 이면 모둠이 함께 쓰는 칸, must 면 꼭 내야 하는 칸
+export const PHOTO_KINDS = [
+  { key: 'making', name: '제작 중 사진', who: '개인', must: true, tip: '내가 재료를 자르거나 붙이는 모습, 또는 작업 중인 내 담당 부분' },
+  { key: 'part', name: '내 담당 부분 클로즈업', who: '개인', must: true, tip: '완성 직후, 이름표를 옆에 두고 촬영' },
+  { key: 'front', name: '착용 전신 · 정면', who: '모둠', must: true, team: true, tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영' },
+  { key: 'side', name: '착용 전신 · 측면', who: '모둠', must: true, team: true, tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영' },
+  { key: 'back', name: '착용 전신 · 후면', who: '모둠', must: true, team: true, tip: '모델이 의상을 입고 머리부터 발끝까지 나오게, 밝은 곳에서 촬영' },
+  { key: 'joint', name: '마감 · 결합 부위 클로즈업', who: '개인', must: false, tip: '바느질, 글루건, 연결 부위가 잘 보이게' },
+];
+export const VIDEO_KINDS = [
+  { key: 'rehearsal', name: '리허설 영상', tip: '걷기 · 돌기 · 포즈 10~20초' },
+  { key: 'show', name: '공연 영상', tip: '30~60초 패션 퍼포먼스 전체' },
+];
+export const ROLES = ['모델', '내레이션', '음악', '동선·무대', '소품·의상 관리', '기타'];
+// 피드백을 다는 자리
+export const TARGETS = [['making', '제작 중 사진'], ['part', '내 담당 부분'], ['team', '착용 전신 사진'], ['joint', '마감 · 결합 부위'], ['rehearsal', '리허설 영상'], ['show', '공연 영상'], ['roles', '역할 분담']];
+export const VIDEO_MAX = 300 * MB;
+const LABEL = { making: '제작중', part: '담당부분', front: '착용정면', side: '착용측면', back: '착용후면', joint: '마감결합', rehearsal: '리허설영상', show: '공연영상' };
+const isVideo = (k) => k === 'rehearsal' || k === 'show', isTeam = (k) => ['front', 'side', 'back'].includes(k);
+export const videoMime = (file) => file.type || { mp4: 'video/mp4', mov: 'video/quicktime' }[String(file.name).split('.').pop().toLowerCase()] || '';
+// 올릴 수 없는 파일이면 그 까닭 (서버도 같은 것을 다시 확인한다)
+export const problem = (kind, file) => {
+  if (!file.size) return '빈 파일은 올릴 수 없어요';
+  if (isVideo(kind)) {
+    if (!['video/mp4', 'video/quicktime'].includes(videoMime(file))) return '영상은 mp4 · mov 파일만 올릴 수 있어요';
+    if (file.size > VIDEO_MAX) return '영상은 300MB 까지 올릴 수 있어요. 720p 로 다시 찍거나 길이를 줄여 주세요';
+  } else {
+    if (!(file.type || '').startsWith('image/') && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)) return '사진 파일만 올릴 수 있어요';
+    if (file.size > 25 * MB) return '사진은 25MB 까지 올릴 수 있어요';
+  }
+  return '';
+};
+
+// ───────── 연습 모드
+const KEY = 'sr_journal_unit', uid = () => 'u' + Math.random().toString(36).slice(2, 9);
+const blobs = new Map();          // 연습 모드에서 올린 파일 (새로 고치면 사라진다)
+const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+const J = () => JSON.parse(localStorage.getItem('sr_journal') || 'null') ?? fail('프로세스 저널을 먼저 열어 주세요');
+const load = () => {
+  let s = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (!s) {      // 처음: 내가 만든 첫 저널에 제출 영역을 켜 두고 예시 모둠을 넣는다
+    const j = J(), b = j.books.find((x) => x.owner === 'me');
+    s = { units: {}, groups: {}, photos: [], videos: [], roles: [], notes: [], obs: [] };
+    if (b) { s.units[b.id] = { title: '사라지는 생명을 입다', groups: 6, open: true }; s.groups[b.id] = { c3101: 1, c3102: 1, c3103: 2 };
+      s.roles.push({ book: b.id, student: 'c3102', roles: ['모델', '음악'], etc: '', did: '런웨이 음악을 고르고 모델로 걸었다' }); }
+  }
+  return s;
+};
+const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
+const bookOf = (id) => J().books.find((b) => b.id === id) ?? fail('저널을 찾을 수 없습니다');
+const staff = (me, b) => me.kind === 'teacher' && (me.role === 'admin' || b.owner === 'me');
+const owner = (me, b) => me.kind === 'teacher' && b.owner === 'me';
+const targeted = (b, code) => b.open && (!b.classes.length || b.classes.includes(clsOf(code)));
+const stu = (me, s, bookId) => {
+  if (me.kind !== 'student') fail('학생으로 로그인해 주세요');
+  const b = bookOf(bookId), u = s.units[bookId];
+  if (!u || !u.open || !targeted(b, me.code)) fail('지금은 이 제출 영역을 열 수 없어요');
+  return { id: 'c' + me.code, code: String(me.code), name: me.name, cls: clsOf(me.code), grp: s.groups[bookId]?.['c' + me.code] ?? null, b, u };
+};
+const canSee = (me, s, kindT, f) => {
+  const b = bookOf(f.book); if (staff(me, b)) return true;
+  if (me.kind !== 'student') return false;
+  const grp = s.groups[f.book]?.['c' + me.code], same = grp != null && f.cls === clsOf(me.code) && f.grp === grp;
+  return kindT === 'video' ? same : f.student === 'c' + me.code || (isTeam(f.kind) && same);
+};
+const fileOf = (s, kindT, id) => (kindT === 'video' ? s.videos : s.photos).find((x) => x.id === id) ?? fail('파일을 찾을 수 없습니다');
+
+const demo = {
+  async list(me) {
+    await jn.boot(me); const s = load(), j = J(); save(s);
+    return j.books.filter((b) => s.units[b.id]).filter((b) => (me.kind === 'teacher' ? staff(me, b) : s.units[b.id].open && targeted(b, me.code)))
+      .map((b) => ({ book: b.id, ...s.units[b.id], fresh: s.notes.filter((n) => n.book === b.id && n.student === 'c' + me.code && n.fresh).length }));
+  },
+  async boot(me, bookId) {
+    await jn.boot(me); const s = load(), j = J(), b = bookOf(bookId), u = s.units[bookId] ?? null;
+    if (staff(me, b)) {
+      return { role: 'teacher', today: today(), owner: owner(me, b), drive: true, unit: u,
+        students: j.students.filter((x) => !b.classes.length || b.classes.includes(clsOf(x.code)) || s.groups[bookId]?.[x.id]).sort((a, c) => a.code.localeCompare(c.code)).map((x) => ({ ...x, cls: clsOf(x.code), grp: s.groups[bookId]?.[x.id] ?? null })),
+        photos: s.photos.filter((p) => p.book === bookId), videos: s.videos.filter((x) => x.book === bookId).reverse(),
+        roles: s.roles.filter((r) => r.book === bookId), notes: s.notes.filter((n) => n.book === bookId) };
+    }
+    const m = stu(me, s, bookId), g = s.groups[bookId] ?? {};
+    const mates = [...j.students.filter((x) => x.id !== m.id), m].filter((x) => m.grp != null && g[x.id] === m.grp && clsOf(x.code) === m.cls).sort((a, c) => a.code.localeCompare(c.code));
+    return { role: 'student', today: today(), drive: true, unit: { title: u.title, groups: u.groups, by: b.by }, me: { id: m.id, code: m.code, name: m.name, cls: m.cls, grp: m.grp },
+      members: mates.map((x) => { const r = s.roles.find((y) => y.book === bookId && y.student === x.id); return { name: x.name, mine: x.id === m.id, roles: r?.roles ?? [], etc: r?.etc ?? '', did: r?.did ?? '' }; }),
+      photos: s.photos.filter((p) => p.book === bookId && canSee(me, s, 'photo', p)).map(({ student, ...p }) => ({ ...p, mine: student === m.id })),
+      videos: s.videos.filter((x) => x.book === bookId && canSee(me, s, 'video', x)).reverse(),
+      notes: s.notes.filter((n) => n.book === bookId && n.student === m.id).map(({ student, book, ...n }) => n) };
+  },
+  async save(me, bookId, p) {
+    const s = load(); if (!staff(me, bookOf(bookId))) fail('저널을 만든 선생님만 고칠 수 있습니다');
+    const title = (p.title ?? '').trim(); if (!title || title.length > 60) fail('단원 이름을 1 ~ 60자로 적어 주세요');
+    if (!(p.groups >= 1 && p.groups <= 12)) fail('모둠 수는 1 ~ 12 로 정해 주세요');
+    s.units[bookId] = { title, groups: Number(p.groups), open: p.open !== false }; save(s);
+  },
+  async setGroup(me, bookId, sid, grp) {
+    const s = load(); if (!staff(me, bookOf(bookId))) fail('저널을 만든 선생님만 고칠 수 있습니다');
+    s.groups[bookId] ??= {}; if (!grp) delete s.groups[bookId][sid]; else s.groups[bookId][sid] = Number(grp); save(s);
+  },
+  async join(me, bookId, grp) {
+    const s = load(), m = stu(me, s, bookId);
+    if (!(grp >= 1 && grp <= m.u.groups)) fail(`모둠 번호는 1 ~ ${m.u.groups} 입니다`);
+    if (m.grp != null) fail('모둠은 한 번만 고를 수 있어요. 바꾸려면 선생님께 말씀드려요');
+    (s.groups[bookId] ??= {})[m.id] = Number(grp); save(s);
+  },
+  async upload(me, bookId, kind, file, onProgress = () => {}, at = {}) {
+    const s = load(), b = bookOf(bookId), bad = problem(kind, file); if (bad) fail(bad);
+    let cls, grp, by, student = null, code = '';
+    if (staff(me, b)) { if (!isVideo(kind)) fail('선생님은 영상만 올릴 수 있습니다'); if (!at.cls || !at.grp) fail('반과 모둠을 골라 주세요'); cls = at.cls; grp = Number(at.grp); by = me.name + ' 선생님'; }
+    else { const m = stu(me, s, bookId); if (m.grp == null) fail('먼저 모둠을 골라 주세요'); cls = m.cls; grp = m.grp; by = m.name; student = m.id; code = m.code; }
+    for (const p of [0.25, 0.6, 1]) { await new Promise((r) => setTimeout(r, 200)); onProgress(p); }
+    const ext = String(file.name).split('.').pop().toLowerCase();
+    const row = { id: uid(), book: bookId, kind, cls, grp, by, size: file.size, mime: isVideo(kind) ? videoMime(file) : file.type || 'image/jpeg',
+      name: isVideo(kind) ? `${clsName(cls).replace(' ', '')}_${grp}모둠_${LABEL[kind]}_${stamp()}.${ext}` : `${code}_${by}_${LABEL[kind]}_${stamp()}.${ext}` };
+    if (isVideo(kind)) s.videos.push({ ...row, at: today() + ' ' + new Date().toTimeString().slice(0, 5) }); else s.photos.push({ ...row, student, note: '', at: today() });
+    blobs.set(row.id, file); save(s); return row;
+  },
+  async thumb(me, id) { const s = load(), f = fileOf(s, 'photo', id); return canSee(me, s, 'photo', f) ? blobs.get(id) ?? null : null; },
+  async blob(me, kindT, id) {
+    const s = load(), f = fileOf(s, kindT, id); if (!canSee(me, s, kindT, f)) fail('볼 수 없는 파일입니다');
+    return { name: f.name, blob: blobs.get(id) ?? fail('연습 모드에서는 화면을 새로 고치면 올린 파일이 사라져요. 다시 올려 보세요') };
+  },
+  async play() { return { url: '', why: '' }; },        // 연습 모드: 화면 안에서 바로 재생
+  async link() { return ''; },
+  async remove(me, kindT, id) {
+    const s = load(), f = fileOf(s, kindT, id), b = bookOf(f.book);
+    if (kindT === 'video') { if (!staff(me, b)) fail('영상은 선생님만 지울 수 있습니다'); s.videos = s.videos.filter((x) => x.id !== id); }
+    else { if (!(staff(me, b) || f.student === 'c' + me.code)) fail('지울 수 없는 사진입니다'); s.photos = s.photos.filter((x) => x.id !== id); }
+    blobs.delete(id); save(s);
+  },
+  async photoNote(me, id, note) { const s = load(), f = fileOf(s, 'photo', id); if (f.student !== 'c' + me.code) fail('내가 올린 사진만 고칠 수 있어요'); f.note = note.trim().slice(0, 200); save(s); },
+  async role(me, bookId, roles, etc, did) {
+    const s = load(), m = stu(me, s, bookId); if (m.grp == null) fail('먼저 모둠을 골라 주세요');
+    const row = { book: bookId, student: m.id, roles: roles.filter((r) => ROLES.includes(r)), etc: etc.trim().slice(0, 40), did: did.trim().slice(0, 300) };
+    s.roles = [...s.roles.filter((r) => !(r.book === bookId && r.student === m.id)), row]; save(s);
+  },
+  async note(me, bookId, sid, target, text) {
+    const s = load(); if (!staff(me, bookOf(bookId))) fail('저널을 만든 선생님만 피드백을 달 수 있습니다');
+    s.notes = s.notes.filter((n) => !(n.book === bookId && n.student === sid && n.target === target));
+    if (text.trim()) s.notes.push({ book: bookId, student: sid, target, text: text.trim().slice(0, 2000), by: me.name, at: today(), fresh: true });
+    save(s);
+  },
+  async seen(me, bookId) { const s = load(); for (const n of s.notes) if (n.book === bookId && n.student === 'c' + me.code) n.fresh = false; save(s); },
+  async obs(me, bookId) { const s = load(); if (!owner(me, bookOf(bookId))) fail('저널을 만든 선생님만 볼 수 있습니다'); return s.obs.filter((o) => o.book === bookId).sort((a, c) => a.day.localeCompare(c.day)); },
+  async obsSave(me, bookId, sid, day, o) {
+    const s = load(); if (!owner(me, bookOf(bookId))) fail('저널을 만든 선생님만 적을 수 있습니다');
+    s.obs = s.obs.filter((x) => !(x.book === bookId && x.student === sid && x.day === day));
+    if (o.part || o.skill || o.safe || o.memo?.trim()) s.obs.push({ book: bookId, student: sid, day, part: o.part ?? '', skill: o.skill ?? '', safe: o.safe ?? '', memo: (o.memo ?? '').trim().slice(0, 500) });
+    save(s);
+  },
+};
+
+const real = {
+  list: () => rpc('jn_unit_list'),
+  boot: (_, bookId) => rpc('jn_unit_boot', { p_book: bookId }),
+  save: (_, bookId, p) => rpc('jn_unit_save', { p_book: bookId, p_title: p.title, p_groups: Number(p.groups), p_open: p.open !== false }),
+  setGroup: (_, bookId, sid, grp) => rpc('jn_unit_set_group', { p_book: bookId, p_student: sid, p_grp: Number(grp) || 0 }),
+  join: (_, bookId, grp) => rpc('jn_unit_join', { p_book: bookId, p_grp: Number(grp) }),
+  // 선생님의 드라이브 열쇠는 서버에만 있다. 브라우저는 "그 파일 하나를 올릴 주소"만 받는다. resume 은 끊긴 올리기를 이어 갈 때 넘긴다
+  async upload(_, bookId, kind, file, onProgress = () => {}, at = {}, resume = null) {
+    const bad = problem(kind, file); if (bad) fail(bad);
+    return pushFile({ action: 'unit_upload_start', book_id: bookId, kind, name: file.name, size: file.size, mime: isVideo(kind) ? videoMime(file) : file.type || 'image/jpeg', cls: at.cls ?? null, grp: at.grp ? Number(at.grp) : null }, file, onProgress, resume);
+  },
+  async thumb(_, id) { try { return await (await drive({ action: 'thumb', unit: 'photo', file_id: id }, true)).blob(); } catch { return null; } },
+  async blob(_, kindT, id, onProgress = () => {}) {
+    const res = await drive({ action: 'download', unit: kindT, file_id: id }, true);
+    const total = Number(res.headers.get('x-file-size')) || 0, name = decodeURIComponent(res.headers.get('x-file-name') || '파일');
+    const reader = res.body.getReader(), parts = [];
+    for (let got = 0; ;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) onProgress(Math.min(1, got / total)); }
+    return { name, blob: new Blob(parts, { type: res.headers.get('content-type') || 'application/octet-stream' }) };
+  },
+  play: (_, id) => drive({ action: 'unit_play', file_id: id }),
+  link: async (_, kindT, id) => (await drive({ action: 'link', unit: kindT, file_id: id })).url,
+  remove: (_, kindT, id) => drive({ action: 'delete', unit: kindT, file_id: id }),
+  photoNote: (_, id, note) => rpc('jn_unit_photo_note', { p_id: id, p_note: note }),
+  role: (_, bookId, roles, etc, did) => rpc('jn_unit_role', { p_book: bookId, p_roles: roles, p_etc: etc, p_did: did }),
+  note: (_, bookId, sid, target, text) => rpc('jn_unit_note', { p_book: bookId, p_student: sid, p_target: target, p_text: text }),
+  seen: (_, bookId) => rpc('jn_unit_seen', { p_book: bookId }),
+  obs: (_, bookId) => rpc('jn_unit_obs', { p_book: bookId }),
+  obsSave: (_, bookId, sid, day, o) => rpc('jn_unit_obs_save', { p_book: bookId, p_student: sid, p_day: day, p_part: o.part ?? '', p_skill: o.skill ?? '', p_safe: o.safe ?? '', p_memo: o.memo ?? '' }),
+};
+
+export const un = DEMO ? demo : real;
+
+// 사진을 올리기 전에 브라우저에서 줄인다 (긴 변 1600px, JPEG). 줄일 수 없는 형식이면 그대로 돌려준다
+export async function shrink(file, max = 1600) {
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k === 1 && file.size < 1.5 * MB && /jpe?g$/i.test(file.type)) return file;
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], String(file.name).replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; }
+}

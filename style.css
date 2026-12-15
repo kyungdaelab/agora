@@ -606,3 +606,36 @@ dialog.jn-view .jn-stage { display: grid; place-items: center; gap: 10px; min-he
 dialog.jn-view img, dialog.jn-view video { max-width: 100%; max-height: 70vh; border-radius: 6px; background: #000; }
 dialog.jn-view audio { width: 100%; }
 dialog.jn-view .ask-row { justify-content: space-between; align-items: center; }
+
+/* 프로세스 저널 · 단원 제출 영역 (unit.js) */
+.dy .un-door { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+.dy .un-door small { display: block; font-size: 13px; color: var(--sub); }
+.dy .un-door b { font-size: 17px; }
+.dy .un-kind { padding: 14px 0 6px; border-top: 1px solid var(--line); margin-top: 14px; }
+.dy .un-kind h3 { margin: 0 0 4px; }
+.dy .un-kind .dy-row { margin-top: 10px; }
+.dy .un-photo { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0; }
+.dy .un-photo .jn-thumb { flex: none; }
+.dy .un-pmeta { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.dy .un-pmeta p { margin: 0; overflow-wrap: anywhere; }
+.dy .un-pmeta input { width: 100%; }
+.dy .un-pbtn { display: flex; gap: 14px; align-items: center; }
+.dy .un-swap { position: relative; overflow: hidden; cursor: pointer; margin: 0; font-weight: 400; }
+.dy .un-swap input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; }
+.dy .un-video { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.dy .un-old { margin: 6px 0; }
+.dy .un-old summary, .dy .un-stu summary { cursor: pointer; }
+.dy .un-groups .btn { min-width: 84px; }
+.dy .un-me { background: #fffaf0; }
+.dy .un-me label.check { display: inline-flex; align-items: center; gap: 6px; margin: 2px 12px 2px 0; font-weight: 400; cursor: pointer; }
+.dy .un-me label.check input, .dy .rs-form label.check input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+.dy .un-me textarea, .dy .un-me input[id] { width: 100%; margin: 6px 0; }
+.dy .un-sub { margin: 14px 0 4px; }
+.dy .un-fbrow { display: grid; gap: 4px; margin: 8px 0 14px; justify-items: start; }
+.dy .un-fbrow textarea { width: 100%; }
+.dy .un-new { outline: 2px solid #d9a441; }
+.dy .un-marks { white-space: nowrap; }
+.dy .un-mark { width: 40px; height: 40px; min-height: 0; margin: 0 2px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; font-size: 18px; font-weight: 700; color: var(--sub); cursor: pointer; }
+.dy .un-mark.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dy .un-obs input.un-memo { min-width: 180px; width: 100%; }
+dialog.jn-view .un-player { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; background: #000; }

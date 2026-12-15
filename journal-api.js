@@ -42,13 +42,40 @@ export const fileProblem = (file) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 서버 함수 journal-drive 부르기. raw 면 응답을 그대로 돌려준다(파일 내용)
-async function drive(body, raw) {
+export async function drive(body, raw) {
   const { data } = await (await client()).auth.getSession();
   const res = await fetch(`${SUPABASE_URL}/functions/v1/journal-drive`, { method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session?.access_token ?? SUPABASE_KEY}` } }).catch(() => null);
   if (!res) fail('서버에 연결하지 못했어요. 잠시 뒤 다시 해 보세요');
   if (!res.ok) fail((await res.json().catch(() => ({}))).error || (res.status === 404 ? '사진 · 영상 기능이 아직 서버에 설치되지 않았어요 (서버 함수 journal-drive)' : '서버에서 문제가 생겼어요. 잠시 뒤 다시 해 보세요'));
   return raw ? res : res.json();
+}
+// 파일 하나를 구글 드라이브에 올린다: 서버가 올릴 자리를 만들어 주면 브라우저가 조각으로 나눠 직접 보내고, 끊기면 이어서 보낸다.
+//   끝내 못 올리면 던지는 오류에 resume(이어 올릴 자리)이 붙는다. 그것을 넷째 인자로 다시 넘기면 올라간 데서부터 이어 올린다
+export async function pushFile(startBody, file, onProgress = () => {}, resume = null) {
+  let up = resume, offset = 0, driveId = '', stumbles = 0;
+  if (up) { try { const st = await drive({ action: 'upload_status', upload_id: up.upload_id }); if (st.done) driveId = st.drive_id; else offset = st.next; } catch { up = null; } }
+  if (!up) up = await drive(startBody);
+  const { upload_id, url, chunk } = up;
+  const stop = (m) => { const e = new Error(m); e.resume = up; throw e; };
+  while (!driveId) {
+    const end = Math.min(offset + chunk, file.size);
+    let res = null;
+    try { res = await fetch(url, { method: 'PUT', headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${file.size}` }, body: file.slice(offset, end) }); } catch { /* 연결이 끊김: 아래에서 어디까지 올라갔는지 묻는다 */ }
+    if (res?.status === 308) { offset = end; stumbles = 0; }
+    else if (res?.ok) { driveId = (await res.json().catch(() => ({}))).id ?? ''; if (!driveId) break; }
+    else if (res && res.status >= 400 && res.status < 500) fail('올리기 시간이 지났거나 거절되었어요. 처음부터 다시 올려 주세요');
+    else {
+      if (++stumbles > 6) stop('인터넷이 자꾸 끊겨 올리지 못했어요. 연결을 확인하고 [이어 올리기]를 눌러 주세요');
+      await sleep(1000 * stumbles);
+      let st = null; try { st = await drive({ action: 'upload_status', upload_id }); } catch { continue; }
+      if (st.done) driveId = st.drive_id; else offset = st.next;
+    }
+    onProgress(Math.min(0.99, offset / file.size));
+  }
+  const saved = await drive({ action: 'upload_done', upload_id, drive_id: driveId });
+  onProgress(1);
+  return saved;
 }
 const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 // 구글에서 돌아왔는지 (한 번 읽으면 지워진다)
@@ -171,26 +198,7 @@ const real = {
   // 올릴 자리를 서버가 만들어 주면 브라우저가 구글에 직접 올린다 (조각으로 나눠 보내고, 끊기면 이어서 보낸다)
   async upload(_, bookId, day, file, onProgress = () => {}) {
     const bad = fileProblem(file); if (bad) fail(bad);
-    const { upload_id, url, chunk } = await drive({ action: 'upload_start', book_id: bookId, day, name: file.name, size: file.size, mime: mimeOf(file) });
-    let offset = 0, driveId = '', stumbles = 0;
-    while (!driveId) {
-      const end = Math.min(offset + chunk, file.size);
-      let res = null;
-      try { res = await fetch(url, { method: 'PUT', headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${file.size}` }, body: file.slice(offset, end) }); } catch { /* 연결이 끊김: 아래에서 어디까지 올라갔는지 묻는다 */ }
-      if (res?.status === 308) { offset = end; stumbles = 0; }
-      else if (res?.ok) { driveId = (await res.json().catch(() => ({}))).id ?? ''; if (!driveId) break; }
-      else if (res && res.status >= 400 && res.status < 500) fail('올리기 시간이 지났거나 거절되었어요. 처음부터 다시 올려 주세요');
-      else {
-        if (++stumbles > 6) fail('인터넷이 자꾸 끊겨 올리지 못했어요. 연결을 확인하고 다시 올려 주세요');
-        await sleep(1000 * stumbles);
-        const st = await drive({ action: 'upload_status', upload_id });
-        if (st.done) driveId = st.drive_id; else offset = st.next;
-      }
-      onProgress(Math.min(0.99, offset / file.size));
-    }
-    const saved = await drive({ action: 'upload_done', upload_id, drive_id: driveId });
-    onProgress(1);
-    return saved;
+    return pushFile({ action: 'upload_start', book_id: bookId, day, name: file.name, size: file.size, mime: mimeOf(file) }, file, onProgress);
   },
   async thumb(_, id) { try { return await (await drive({ action: 'thumb', file_id: id }, true)).blob(); } catch { return null; } },
   async fileBlob(_, id, onProgress = () => {}) {
