@@ -18,6 +18,7 @@ import { mountLetters } from './letters.js';
 import { mountNotice } from './notice.js';
 import { newsFor, markSeen } from './news.js';
 import { makeBackup, saveBlob } from './backup.js';
+import { works } from './works-api.js';
 import { mountJournal, journalHome } from './journal.js';
 
 const app = document.getElementById('app');
@@ -332,6 +333,46 @@ function backupPanel() {
       note));
 }
 
+// ── 관리자: 네이버 웍스 연결. 학교 자료를 웍스 공용 드라이브 한 곳에 학년도별로 모은다 (db/0036_works.sql, 서버 함수 works-drive)
+let worksOpen = false, worksNote = '', worksDrives = null;
+function worksPanel(st, me) {
+  const act = (btn, work) => run(btn, async () => { worksOpen = true; await work(); });
+  const say = (t) => { worksNote = t; };
+  const choose = () => {
+    let pick = worksDrives.find((d) => d.write)?.id ?? '';
+    return h('div', { class: 'pad works-pick' },
+      h('label', {}, '자료를 모을 공용 드라이브 ',
+        h('select', { onchange: (e) => { pick = e.target.value; } },
+          worksDrives.map((d) => h('option', { value: d.id, disabled: !d.write, selected: d.id === pick }, d.name + (d.write ? '' : ' (읽기만 가능)'))))),
+      h('div', { class: 'acts' },
+        h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => { if (!pick) throw new Error('쓰기 권한이 있는 공용 드라이브가 없습니다. 웍스에서 공용 드라이브를 만들거나 연결한 계정에 쓰기 권한을 주세요'); await works.pick(pick); worksDrives = null; say('공용 드라이브를 골랐습니다. [연결 시험]으로 파일이 잘 들어가는지 확인해 보세요.'); }) }, '이 드라이브에 모으기'),
+        h('button', { class: 'btn small ghost', onclick: () => { worksDrives = null; draw(); } }, '취소')));
+  };
+  let body;
+  if (st.error) body = [h('p', { class: 'hint' }, st.error)];
+  else if (!st.connected) body = [
+    h('p', { class: 'hint' }, '학교 자료(프로세스 저널 · 온라인 교무실 · 다이나미스(SA) · 회현 아틀라스)를 네이버 웍스 공용 드라이브 한 곳에 학년도별로 모으기 위한 연결입니다. 공용 드라이브에 쓰기 권한이 있는 웍스 관리자 계정으로 한 번 로그인하면 됩니다. 연결 열쇠는 서버에만 보관되고 화면 · 학생 · 백업 파일로는 나가지 않습니다.'),
+    h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { say(''); await works.start(me); }) }, '네이버 웍스 연결하기'))];
+  else body = [
+    h('p', {}, h('b', {}, '연결됨'), ` · ${st.by ? st.by + ' 선생님 · ' : ''}${st.at}`),
+    h('p', {}, '자료가 쌓이는 곳: ', st.ready ? h('b', {}, `${st.drive} / 회현 아고라 / ${st.year} / …`) : h('span', { class: 'tag' }, '공용 드라이브를 아직 고르지 않았습니다')),
+    worksDrives ? choose() : h('div', { class: 'acts' },
+      h('button', { class: 'btn small ' + (st.ready ? 'ghost' : ''), onclick: (e) => act(e.currentTarget, async () => { worksDrives = await works.drives(); if (!worksDrives.length) { worksDrives = null; throw new Error('연결한 계정으로 볼 수 있는 공용 드라이브가 없습니다. 웍스 관리자 화면에서 공용 드라이브를 먼저 만들어 주세요'); } }) }, st.ready ? '다른 공용 드라이브로 바꾸기' : '공용 드라이브 고르기'),
+      st.ready && h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+        say('시험하는 중…'); const r = await works.test();
+        say(`시험 파일을 넣었습니다: ${r.path} / ${r.name}${r.direct ? ' · 큰 영상도 학생 기기에서 웍스로 바로 보낼 수 있는 방식입니다' : ''}. 웍스 드라이브에서 확인해 보세요.`);
+      }) }, '연결 시험')),
+    st.tested_at && h('p', { class: 'hint' }, `마지막 시험 ${st.tested_at} · 웍스에 넣은 파일 ${st.files}개`),
+    (st.recent ?? []).length > 0 && h('ul', { class: 'hint works-recent' }, st.recent.map((f) => h('li', {}, `${f.path}/${f.name} · ${f.by} · ${f.at}`))),
+    st.days_left <= 20 && h('p', { class: 'hint' }, `⚠ 웍스 연결은 90일 동안 한 번도 쓰지 않으면 끊깁니다. 남은 날 ${st.days_left}일 — [연결 시험]을 한 번 누르면 다시 90일이 됩니다.`),
+    h('div', { class: 'acts' }, h('button', { class: 'btn small danger', onclick: (e) => {
+      if (sure('네이버 웍스 연결을 끊을까요?\n웍스에 이미 들어간 파일은 그대로 남습니다. 다시 쓰려면 연결하기를 처음부터 합니다.')) act(e.currentTarget, async () => { await works.disconnect(); worksDrives = null; say('연결을 끊었습니다.'); });
+    } }, '연결 끊기'))];
+  return h('details', { class: 'panel fold', open: worksOpen, ontoggle: (e) => { worksOpen = e.target.open; } },
+    h('summary', {}, '네이버 웍스 연결', h('span', {}, st.error ? '설치가 끝나지 않았습니다' : !st.connected ? '학교 자료를 웍스 공용 드라이브에 학년도별로 모읍니다' : st.ready ? `연결됨 · ${st.drive}` : '연결됨 · 공용 드라이브를 골라 주세요')),
+    h('div', { class: 'pad' }, body, worksNote && h('p', { class: 'hint', role: 'status' }, worksNote)));
+}
+
 // ── 첫 화면: 방 카드
 const canEnter = (room, me) => room.who === 'all' || me.kind === 'teacher';
 const AIEP_URL = 'https://ai.jbedu.kr/';
@@ -343,6 +384,14 @@ async function homeView(me) {
   const staff = admin ? await api.staffList().catch(() => null) : null;
   const ids = admin ? await api.studentIds().catch(() => null) : null;   // 0005_student_ids.sql 실행 전에는 이 칸을 숨긴다
   const idGroups = ids ? await api.studentGroups().catch(() => null) : null;   // 0022_id_groups.sql 실행 전에는 분류 없이 보여 준다
+  // 네이버 웍스 로그인에서 돌아왔으면 연결을 마무리한다 (works-api.js 가 주소에서 받아 둔 것)
+  const nwBack = admin ? sessionStorage.getItem('nw_back') : null;
+  if (nwBack) {
+    sessionStorage.removeItem('nw_back'); worksOpen = true;
+    try { await works.finish(JSON.parse(nwBack)); worksNote = '네이버 웍스를 연결했습니다. 이제 자료를 모을 공용 드라이브를 골라 주세요.'; }
+    catch (e) { worksNote = e?.message || String(e); }
+  }
+  const worksSt = admin ? await works.status().catch((e) => ({ error: e?.message || String(e) })) : null;
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   // 새 소식: 새로 올라온 알림 · 서명할 성적확인서. 누르면 그 방으로 가고 사라진다 (7일이 지나도 사라진다)
   const news = await newsFor(me).catch(() => []);
@@ -380,6 +429,7 @@ async function homeView(me) {
     staff && staffPanel(staff, me),
     ids && studentPanel(ids, idGroups),
     admin && backupPanel(),
+    admin && worksPanel(worksSt, me),
     h('div', { class: 'section roomsbar' }, h('span', {}, ordering ? '방 순서 · 중요 표시 바꾸기 — 바꾼 뒤 저장해 주세요' : '방'),
       admin && (ordering
         ? h('span', { class: 'acts' },
