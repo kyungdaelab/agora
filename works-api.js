@@ -17,14 +17,29 @@ const back = () => location.origin + location.pathname;     // 웍스에서 돌�
 // 학년도: 3월부터 이듬해 2월까지
 export const schoolYear = (d = new Date()) => `${d.getFullYear() - (d.getMonth() < 2 ? 1 : 0)}학년도`;
 
-async function call(body) {
+// 서버 함수 works-drive 부르기. body 가 FormData 면 파일을 함께 보낸다. raw 면 응답을 그대로(파일 내용)
+export async function worksCall(body, raw) {
   const { data } = await (await client()).auth.getSession();
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/works-drive`, { method: 'POST', body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session?.access_token ?? SUPABASE_KEY}` } }).catch(() => null);
+  const form = body instanceof FormData;
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/works-drive`, { method: 'POST', body: form ? body : JSON.stringify(body),
+    headers: { ...(form ? {} : { 'Content-Type': 'application/json' }), apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session?.access_token ?? SUPABASE_KEY}` } }).catch(() => null);
   if (!res) fail('서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요');
-  if (!res.ok) fail((await res.json().catch(() => ({}))).error || (res.status === 404 ? '서버 함수 works-drive 가 아직 설치되지 않았습니다 (설치 안내 3단계)' : '서버에서 문제가 생겼습니다. 잠시 뒤 다시 해 주세요'));
-  return res.json();
+  if (!res.ok) {
+    if (res.status === 409) stateAt = 0;        // 연결이 끊겼을 수 있다 → 다음 화면에서 상태를 다시 묻는다
+    fail((await res.json().catch(() => ({}))).error || (res.status === 404 ? '서버 함수 works-drive 가 아직 설치되지 않았습니다' : '서버에서 문제가 생겼습니다. 잠시 뒤 다시 해 주세요'));
+  }
+  return raw ? res : res.json();
 }
+const call = (body) => worksCall(body);
+// 웍스 연결 상태 (로그인한 누구나): 'off'(웍스를 아직 쓰지 않음) | 'ok' | 'broken'(끊김 → 파일을 올리거나 열 수 없음). 1분 동안 기억
+let state = 'off', stateAt = 0;
+export async function worksState() {
+  if (DEMO) return localStorage.getItem('sr_works_broken') ? 'broken' : load()?.drive_id ? 'ok' : 'off';
+  if (Date.now() - stateAt < 60000) return state;
+  state = await rpc('sr_works_state').catch(() => 'off'); stateAt = Date.now();      // 0037 을 실행하기 전에는 'off'
+  return state;
+}
+export const BROKEN_MSG = '학교 자료 저장소(네이버 웍스) 연결이 끊겨 지금은 파일을 올리거나 열 수 없습니다. 이미 적힌 글과 명단은 그대로 볼 수 있습니다. 총 관리자에게 알려 주세요.';
 
 // ───────── 연습 모드
 const KEY = 'sr_works_demo';
@@ -36,7 +51,7 @@ const demo = {
   async status() {
     const w = load();
     if (!w) return { connected: false, year: schoolYear() };
-    return { connected: true, year: schoolYear(), drive: w.drive, drive_id: w.drive_id, ready: !!w.drive_id, by: w.by, at: w.at, days_left: 90, direct_ok: w.direct_ok ?? null, tested_at: w.tested_at ?? '', files: w.files ?? 0, recent: w.recent ?? [] };
+    return { connected: true, year: schoolYear(), broken: !!localStorage.getItem('sr_works_broken'), certs_left: 0, archived_at: w.archived_at ?? '', drive: w.drive, drive_id: w.drive_id, ready: !!w.drive_id, by: w.by, at: w.at, days_left: 90, direct_ok: w.direct_ok ?? null, tested_at: w.tested_at ?? '', files: w.files ?? 0, recent: w.recent ?? [] };
   },
   // 연습 모드에서는 웍스 화면으로 가지 않고 바로 연결된 것으로 친다
   async start(me) { save({ by: me?.name ?? '', at: now() }); return null; },
@@ -50,6 +65,9 @@ const demo = {
     return { path: `${w.drive} / ${path}`, name, direct: false };
   },
   async disconnect() { localStorage.removeItem(KEY); },
+  async moveCerts() { return { moved: 0, failed: [], left: 0 }; },
+  async putFile(file, { year, folders } = {}) { const w = load(); if (!w?.drive_id) fail('자료를 모을 공용 드라이브를 먼저 골라 주세요'); return { ok: true, name: file.name, path: `${w.drive} / 회현 아고라 / ${year || schoolYear()} / ${(folders?.length ? folders : ['기록 보관']).join(' / ')}` }; },
+  async archive(from) { const w = load(); if (!w?.drive_id) fail('자료를 모을 공용 드라이브를 먼저 골라 주세요'); save({ ...w, archived_at: now(), files: (w.files ?? 0) + 1 }); return { done: 1, total: 1, next: null, path: `${w.drive} / 회현 아고라 / ${schoolYear()} / 기록 보관 / ${now().slice(0, 10)}` }; },
 };
 
 // ───────── 실제 서버
@@ -65,6 +83,13 @@ const real = {
   pick: (id) => call({ action: 'pick', sharedrive_id: id }),
   test: () => call({ action: 'test' }),
   disconnect: () => call({ action: 'disconnect' }),
+  moveCerts: () => call({ action: 'ct_move' }),
+  archive: (from = 0) => call({ action: 'archive', from }),
+  // 파일 하나를 웍스 "학년도 / folders…" 에 넣는다 (총 관리자). year 예: '2026학년도' (없으면 이번 학년도), folders 없으면 ['기록 보관']
+  putFile(file, { year, folders } = {}) {
+    const fd = new FormData(); fd.append('action', 'admin_put'); if (year) fd.append('year', year); if (folders) fd.append('folders', JSON.stringify(folders)); fd.append('file', file, file.name);
+    return worksCall(fd);
+  },
 };
 
 export const works = DEMO ? demo : real;

@@ -18,7 +18,9 @@ import { mountLetters } from './letters.js';
 import { mountNotice } from './notice.js';
 import { newsFor, markSeen } from './news.js';
 import { makeBackup, saveBlob } from './backup.js';
-import { works } from './works-api.js';
+import { mountPrivacy } from './privacy.js';
+import { yearPanel } from './yearend.js';
+import { works, worksState, BROKEN_MSG } from './works-api.js';
 import { mountJournal, journalHome } from './journal.js';
 
 const app = document.getElementById('app');
@@ -47,12 +49,16 @@ async function run(btn, work, errBox) {
 
 const kindName = (me) => (me.kind === 'student' ? '학생' : me.role === 'admin' ? '관리자' : '선생님');
 
+// 네이버 웍스 연결 상태 (draw 에서 한 번 묻는다). 끊기면 모든 화면 맨 위에 알린다
+let worksNow = 'off';
 function frame(me, ...body) {
   const signedIn = me.kind !== 'none';
   const title = SITE_NAME;
   document.title = title;
   return [
     DEMO && h('div', { class: 'demo' }, h('div', { class: 'wrap' }, '연습 모드입니다. 실제 구글 로그인 없이 화면만 둘러봅니다. 여기서 적은 내용은 이 컴퓨터에만 남습니다.')),
+    signedIn && worksNow === 'broken' && h('div', { class: 'works-down', role: 'alert' }, h('div', { class: 'wrap' }, '⚠ ', BROKEN_MSG,
+      me.role === 'admin' && h('a', { href: '#/', onclick: () => { worksOpen = true; } }, ' 첫 화면의 "네이버 웍스 연결"에서 다시 연결해 주세요.'))),
     h('div', { class: 'wrap' },
       h('header', { class: 'top' },
         h('a', { class: 'brand', href: location.hash.startsWith('#/att') ? '#/att' : '#/' }, title),
@@ -61,7 +67,8 @@ function frame(me, ...body) {
           me.name && h('span', {}, me.name),
           h('button', { class: 'btn ghost small', onclick: (e) => run(e.target, () => api.signOut()) }, '로그아웃')),
         !signedIn && me.right),
-      ...body),
+      ...body,
+      h('footer', { class: 'site-foot' }, h('a', { href: '#/privacy' }, '개인정보 처리 안내'))),
   ];
 }
 
@@ -364,6 +371,28 @@ function worksPanel(st, me) {
       }) }, '연결 시험')),
     st.tested_at && h('p', { class: 'hint' }, `마지막 시험 ${st.tested_at} · 웍스에 넣은 파일 ${st.files}개`),
     (st.recent ?? []).length > 0 && h('ul', { class: 'hint works-recent' }, st.recent.map((f) => h('li', {}, `${f.path}/${f.name} · ${f.by} · ${f.at}`))),
+    st.broken && h('div', { class: 'works-broken' },
+      h('p', {}, h('b', {}, '⚠ 연결이 끊겼습니다.'), ' 지금은 아무도 웍스에 파일을 올리거나 열 수 없고, 모든 사람 화면 맨 위에 알림이 떠 있습니다. 웍스 관리자 계정으로 다시 연결해 주세요.'),
+      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { say(''); await works.start(me); }) }, '네이버 웍스 다시 연결하기'))),
+    st.ready && !st.broken && h('div', { class: 'works-tools' },
+      h('p', { class: 'hint' }, h('b', {}, '이수증 파일'), st.certs_left > 0 ? ` · 아직 이 서버에 있는 파일 ${st.certs_left}개 (새로 올리는 것은 웍스로 갑니다)` : ' · 모두 웍스에 있습니다'),
+      st.certs_left > 0 && h('div', { class: 'acts' }, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+        let moved = 0, failed = [], left = st.certs_left;
+        for (let round = 0; round < 50 && left > 0; round++) {
+          const r = await works.moveCerts(); moved += r.moved; failed = r.failed; left = r.left;
+          say(`옮기는 중… ${moved}개 옮김 · 남은 ${left}개`);
+          if (!r.moved) break;
+        }
+        say(`이수증 파일 ${moved}개를 웍스(${st.year} / 이수증)로 옮기고 이 서버에서는 지웠습니다.${left ? ` 옮기지 못한 파일 ${left}개${failed.length ? `(${failed.slice(0, 3).join(', ')}…)` : ''}가 남았습니다. 다시 눌러 보세요.` : ''}`);
+      }) }, `이수증 파일 ${st.certs_left}개를 웍스로 옮기기`)),
+      h('p', { class: 'hint' }, h('b', {}, '기록 보관'), ` · 서버의 모든 기록(명단 · 성적확인서 · 서명 · 신청 등)을 표마다 엑셀(CSV) 파일로 웍스 "${st.year} / 기록 보관 / 날짜" 폴더에 남깁니다. 한 달에 한 번, 학기 말과 학년도 말에는 꼭 해 주세요.`, st.archived_at ? ` 마지막 보관: ${st.archived_at}` : ' 아직 보관한 적이 없습니다.'),
+      h('div', { class: 'acts' }, h('button', { class: 'btn small', onclick: (e) => {
+        if (sure('서버의 모든 기록을 웍스 공용 드라이브에 보관할까요?\n학생 이름 · 성적 · 서명이 들어 있는 파일이 웍스에 생깁니다. 공용 드라이브를 볼 수 있는 사람을 꼭 필요한 관리자로만 정해 두세요.')) act(e.currentTarget, async () => {
+          let r = { next: 0 };
+          while (r.next != null) { r = await works.archive(r.next); say(`보관하는 중… 표 ${r.done} / ${r.total}`); }
+          say(`기록을 보관했습니다: ${r.path} (표 ${r.total}개). 웍스 드라이브에서 확인해 보세요.`);
+        });
+      } }, '웍스에 기록 보관하기'))),
     st.days_left <= 20 && h('p', { class: 'hint' }, `⚠ 웍스 연결은 90일 동안 한 번도 쓰지 않으면 끊깁니다. 남은 날 ${st.days_left}일 — [연결 시험]을 한 번 누르면 다시 90일이 됩니다.`),
     h('div', { class: 'acts' }, h('button', { class: 'btn small danger', onclick: (e) => {
       if (sure('네이버 웍스 연결을 끊을까요?\n웍스에 이미 들어간 파일은 그대로 남습니다. 다시 쓰려면 연결하기를 처음부터 합니다.')) act(e.currentTarget, async () => { await works.disconnect(); worksDrives = null; say('연결을 끊었습니다.'); });
@@ -430,6 +459,7 @@ async function homeView(me) {
     ids && studentPanel(ids, idGroups),
     admin && backupPanel(),
     admin && worksPanel(worksSt, me),
+    admin && yearPanel(),
     h('div', { class: 'section roomsbar' }, h('span', {}, ordering ? '방 순서 · 중요 표시 바꾸기 — 바꾼 뒤 저장해 주세요' : '방'),
       admin && (ordering
         ? h('span', { class: 'acts' },
@@ -496,8 +526,14 @@ async function draw() {
   // 가정통신문 · 동의서 하나로 바로 가는 주소(#/letter/문서 id): 단톡방에 올린 링크. 로그인한 뒤 그 문서가 바로 열린다
   const letter = /^#\/letter\/([\w-]{6,40})\/?$/.exec(location.hash);
   if (letter) { sessionStorage.setItem('sg_tab', 'letters'); sessionStorage.setItem('lt_jump', letter[1]); location.hash = '#/room/grades'; return; }
+  // 개인정보 처리 안내(#/privacy): 누구나 로그인 없이 읽는다
+  if (location.hash === '#/privacy' && !sessionStorage.getItem('gr_kiosk')) {
+    app.replaceChildren(...frame({ kind: 'none' }, h('div', { class: 'dy', id: 'room' })).filter(Boolean));
+    return mountPrivacy(document.getElementById('room'));
+  }
   let me;
   try { me = await api.whoami(); } catch (e) { me = { kind: 'none' }; console.warn(e); }
+  worksNow = me.kind === 'teacher' || me.kind === 'student' ? await worksState().catch(() => 'off') : 'off';
   // 방 주소(예: 성적 확인 QR)로 들어왔는데 아직 로그인 전이면, 로그인을 마친 뒤 그 방으로 바로 데려간다
   const ready = me.kind === 'teacher' || me.kind === 'student', next = sessionStorage.getItem('sr_next');
   if (me.kind === 'none' && /^#\/room\/\w+$/.test(location.hash)) sessionStorage.setItem('sr_next', location.hash);

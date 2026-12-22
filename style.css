@@ -730,3 +730,39 @@ dialog.jn-view .un-player { width: 100%; aspect-ratio: 16 / 9; border: 0; border
   .un-pfig img, .un-pmiss { height: 52mm; }
   .un-pfig img, .un-ptable th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+/* 네이버 웍스: 연결이 끊겼을 때 모든 화면 맨 위 알림 · 관리자 칸 */
+.works-down { background: #fdecea; color: #8a1c12; border-bottom: 1px solid #f1b9b1; font-size: 14px; line-height: 1.5; }
+.works-down .wrap { padding-top: 10px; padding-bottom: 10px; }
+.works-down a { color: inherit; font-weight: 700; }
+.works-broken { margin: 10px 0; padding: 12px 14px; border: 1px solid #f1b9b1; border-radius: 12px; background: #fdecea; color: #8a1c12; }
+.works-tools { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--line, #e5e2da); }
+.works-recent { margin: 4px 0 8px; padding-left: 18px; overflow-wrap: anywhere; }
+/* 개인정보 처리 안내 (#/privacy) · 지난 학년도 기록 정리 */
+.site-foot { margin: 40px 0 28px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.site-foot a { color: var(--sub); text-decoration: underline; text-underline-offset: 3px; }
+.pv { max-width: 860px; margin: 0 auto 40px; line-height: 1.7; }
+.pv h1 { font-size: 28px; margin: 10px 0 14px; }
+.pv h2 { font-size: 18px; margin: 28px 0 8px; }
+.pv ul { padding-left: 20px; }
+.pv-draft { padding: 10px 14px; border-radius: 10px; background: #fff6df; border: 1px solid #f1dfae; font-size: 14.5px; }
+.pv-table { overflow-x: auto; }
+.pv table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--card); }
+.pv th, .pv td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+.pv th { background: #f4f2ee; white-space: nowrap; }
+.pv-who { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.pv-who dt { font-weight: 600; }
+.pv-who dd { margin: 0; }
+.pv-blank { color: var(--sub); font-style: italic; }
+.pv-extra { white-space: pre-wrap; }
+.pv-form { display: grid; gap: 10px; margin-top: 18px; padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.pv-field { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.pv-field textarea { font: inherit; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.pv-err:empty { display: none; }
+.pv-err { color: var(--danger); }
+.yr-year { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.yr-year h4 { margin: 0 0 8px; font-size: 16px; }
+.yr-areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; margin-bottom: 8px; }
+.yr-areas small { color: var(--sub); }
+.yr-close { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.yr-close input { width: 170px; min-height: 38px; }
+@media (max-width: 640px) { .pv table { font-size: 13px; } .pv th, .pv td { padding: 6px; } .yr-close input { width: 100%; } }

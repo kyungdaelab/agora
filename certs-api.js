@@ -4,6 +4,10 @@
 //             + db/0016_certs_open.sql (선생님 누구나 넣기 · 낼 선생님 지정)
 //             파일은 올린 본인과 그 이수증을 넣은 선생님, 총 관리자 · 이수증관리자만 열 수 있다 (서버가 검사한다)
 import { DEMO, rpc, client } from './api.js';
+import { worksCall, worksState, BROKEN_MSG } from './works-api.js';
+//   네이버 웍스가 연결돼 있으면(db/0037) 새로 올리는 파일은 웍스 공용 드라이브(학년도 / 이수증 / 이수증 이름)에 저장한다.
+//   웍스에 있는 파일은 위치(path)의 파일 이름이 'w-' 로 시작한다. 웍스 연결이 끊기면 올리기 · 열기를 막고 그 까닭을 알린다
+const inWorks = (f) => String(f.path ?? '').split('/').pop().startsWith('w-');
 
 export const MAX_SIZE = 5 * 1024 * 1024, MAX_FILES = 5;
 const TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -75,6 +79,9 @@ const real = {
   },
   async upload(me, item, file) {
     check(file);
+    const st = await worksState();
+    if (st === 'broken') fail(BROKEN_MSG);
+    if (st === 'ok') { const fd = new FormData(); fd.append('action', 'ct_put'); fd.append('item', item); fd.append('file', file, file.name); await worksCall(fd); return; }
     const path = `${item}/${me.id}/${crypto.randomUUID()}.${TYPES[file.type]}`, s = await store();
     const { error } = await s.upload(path, file, { contentType: file.type });
     if (error) fail('파일을 올리지 못했어요. 잠시 뒤 다시 해 보세요 (' + error.message + ')');
@@ -82,11 +89,13 @@ const real = {
     catch (e) { await s.remove([path]); throw e; }
   },
   async remove(_, f) {
+    if (inWorks(f)) { if (await worksState() === 'broken') fail(BROKEN_MSG); await worksCall({ action: 'ct_del', id: f.id }); return; }
     const { error } = await (await store()).remove([f.path]);
     if (error) fail('파일을 지우지 못했어요. 잠시 뒤 다시 해 보세요 (' + error.message + ')');
     await rpc('ct_delete_file', { p_id: f.id });
   },
   async fetch(_, f) {
+    if (inWorks(f)) { if (await worksState() === 'broken') fail(BROKEN_MSG); return (await worksCall({ action: 'ct_get', id: f.id }, true)).blob(); }
     const { data, error } = await (await store()).download(f.path);
     if (error) fail('파일을 받지 못했어요. 잠시 뒤 다시 해 보세요 (' + error.message + ')');
     return data;
