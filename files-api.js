@@ -2,6 +2,7 @@
 //   연습 모드: 이 브라우저에만 저장 (꾸며 낸 예시 링크만 들어 있다)
 //   실제 서버: db/0007_files.sql 의 rs_… 함수. 링크 주소는 서버에만 있고 이 파일에는 하나도 없다
 import { DEMO, rpc, client } from './api.js';
+import { worksCall, worksState, BROKEN_MSG } from './works-api.js';
 
 const KEY = 'sr_files';
 const fail = (m) => { throw new Error(m); };
@@ -30,6 +31,7 @@ function seed() {
 const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed();
 const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
 const isAdmin = (me) => me.role === 'admin';
+const canLog = (me) => isAdmin(me) || (me.roles ?? []).includes('deputy');   // 열람 기록: 총 관리자 · 부관리자
 const canEdit = (me) => isAdmin(me) || (me.roles ?? []).includes('files');
 const admin = (me) => { if (!canEdit(me)) fail('관리자나 자료관리자만 할 수 있습니다'); };
 // 올릴 수 있는 파일: 문서 · 사진 · 압축 파일, 하나에 20MB 까지
@@ -51,14 +53,14 @@ const demo = {
   async boot(me) {
     if (me.kind !== 'teacher') fail('선생님만 볼 수 있습니다');
     const s = load(); save(s);      // 예시 자료의 id 가 다시 열 때마다 바뀌지 않게 처음에 한 번 저장한다
-    return { canEdit: canEdit(me), canLog: isAdmin(me), pages: s.pages, links: s.links.map(({ data, ...l }) => (l.private ? { ...l, url: null } : l)) };
+    return { canEdit: canEdit(me), canLog: canLog(me), pages: s.pages, links: s.links.map(({ data, ...l }) => (l.private ? { ...l, url: null } : l)) };
   },
   async open(me, id) {
     const s = load(), l = s.links.find((x) => x.id === id) ?? fail('자료를 찾을 수 없습니다');
     if (l.private) { s.log.unshift({ name: me.name, email: me.email ?? '', title: l.title, at: new Date().toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) }); save(s); }
     return l.url;
   },
-  async logList(me) { if (!isAdmin(me)) fail('관리자만 볼 수 있습니다'); return load().log; },
+  async logList(me) { if (!canLog(me)) fail('관리자나 부관리자만 볼 수 있습니다'); return load().log; },
   async savePage(me, p) {
     admin(me); if (!p.title?.trim()) fail('이름을 적어 주세요');
     const s = load();
@@ -72,10 +74,10 @@ const demo = {
   },
   async saveLink(me, p) {
     admin(me); if (!p.title?.trim()) fail('이름을 적어 주세요');
-    const s = load(), old = p.id ? s.links.find((x) => x.id === p.id) : null, file = old ? !!old.file : !!p.path;
+    const s = load(), old = p.id ? s.links.find((x) => x.id === p.id) : null, conv = !!(old && !old.file && p.path), file = old && !conv ? !!old.file : !!p.path;
     if (!file) checkUrl(p);
     const row = { page: p.page, heading: (p.heading ?? '').trim(), title: p.title.trim(), url: file ? null : p.url, private: !!p.private, embed: !file && !!p.embed, sort: p.sort ?? 0, year: p.year ?? null };
-    if (old) Object.assign(old, row);
+    if (old) Object.assign(old, row, conv ? { file: true, fileName: p.fileName, size: p.size, path: p.path, data: fresh[p.path] } : {});
     else s.links.push({ id: uid(), ...row, ...(file ? { file: true, fileName: p.fileName, size: p.size, path: p.path, data: fresh[p.path] } : {}) });
     try { save(s); } catch { fail('연습 모드에서는 작은 파일만 올릴 수 있어요'); }
   },
@@ -87,26 +89,42 @@ const demo = {
   },
   async getFile(me, l) { const s = load(), x = s.links.find((y) => y.id === l.id) ?? fail('자료를 찾을 수 없습니다'); if (x.private) await demo.open(me, l.id); return (await fetch(x.data)).blob(); },
   async removeFiles() {},
+  async worksLink() { return JSON.parse(localStorage.getItem('sr_files_works') || '{}'); },
+  async setWorksLink(me, url, label) {
+    admin(me);
+    if (url && !/^https:\/\/([a-z0-9-]+\.)*(worksmobile\.com|naver\.com)\/\S*$/i.test(url)) fail('네이버 웍스 드라이브에서 복사한 주소(https://… worksmobile.com/…)를 붙여 넣어 주세요');
+    if (url) localStorage.setItem('sr_files_works', JSON.stringify({ url, label })); else localStorage.removeItem('sr_files_works');
+  },
 };
 
 const real = {
-  boot: () => rpc('rs_boot'),
+  // 부관리자도 열람 기록을 본다 (db/0041_deputy.sql 의 rs_log_list 가 서버에서 다시 확인한다)
+  boot: async (me) => { const b = await rpc('rs_boot'); if ((me?.roles ?? []).includes('deputy')) b.canLog = true; return b; },
   open: (_, id) => rpc('rs_open', { p_link: id }),
   logList: () => rpc('rs_log_list'),
   savePage: (_, p) => rpc('rs_save_page', { p }),
   deletePage: (_, id) => rpc('rs_delete_page', { p_id: id }),
   saveLink: (_, p) => rpc('rs_save_link', { p }),
   deleteLink: (_, id) => rpc('rs_delete_link', { p_id: id }),
-  // 파일: 비공개 보관함 'files' 에 무작위 이름으로 올린다 (원래 이름은 표에만 적는다)
-  async upload(_, file) {
+  // 파일: 네이버 웍스가 연결돼 있으면 웍스 공용 드라이브에(서버 함수 works-drive 의 rs_put, 자리는 'works:<id>'),
+  //   웍스를 아직 쓰지 않으면 지금처럼 비공개 보관함 'files' 에 무작위 이름으로 올린다. 연결이 끊겼으면 올리지 않는다
+  async upload(_, file, page) {
     checkFile(file);
+    const st = await worksState();
+    if (st === 'broken') fail(BROKEN_MSG);
+    if (st === 'ok') { const fd = new FormData(); fd.append('action', 'rs_put'); fd.append('page', page ?? ''); fd.append('file', file, file.name); return worksCall(fd); }
     const path = `${crypto.randomUUID()}.${extOf(file.name)}`;
     const { error } = await (await client()).storage.from('files').upload(path, file, { contentType: file.type || 'application/octet-stream' });
     if (error) fail('파일을 올리지 못했어요. 잠시 뒤 다시 해 보세요 (' + error.message + ')');
     return { path, fileName: file.name, size: file.size };
   },
-  // 개인정보 파일은 언제나 서버에 물어서(열람 기록이 남는다) 위치를 받는다
+  // 웍스에 있는 파일과(웍스를 쓰는 동안의) 개인정보 파일은 서버 함수가 권한 · 열람 기록을 확인하고 내준다
   async getFile(_, l) {
+    const st = await worksState();
+    if (String(l.path ?? '').startsWith('works:') || (st !== 'off' && (l.private || !l.path))) {
+      if (st === 'broken') fail(BROKEN_MSG);
+      return (await worksCall({ action: 'rs_get', link: l.id }, true)).blob();
+    }
     const path = l.private || !l.path ? await rpc('rs_open', { p_link: l.id }) : l.path;
     const { data, error } = await (await client()).storage.from('files').download(path);
     if (error) fail('파일을 받지 못했어요. 잠시 뒤 다시 해 보세요 (' + error.message + ')');
@@ -114,9 +132,15 @@ const real = {
   },
   async removeFiles(_, paths) {
     if (!paths.length) return;
-    const { error } = await (await client()).storage.from('files').remove(paths);
+    const inWorks = paths.filter((p) => String(p).startsWith('works:')), here = paths.filter((p) => !String(p).startsWith('works:'));
+    if (inWorks.length) await worksCall({ action: 'rs_del', paths: inWorks }).catch(() => {});      // 웍스에 남아도 화면에는 보이지 않는다
+    if (!here.length) return;
+    const { error } = await (await client()).storage.from('files').remove(here);
     if (error) fail('파일을 지우지 못했어요. 잠시 뒤 다시 해 보세요 (' + error.message + ')');
   },
+  // 맨 위의 [네이버 웍스 공유 폴더 열기] 버튼 주소 (0039 실행 전에는 빈 것)
+  worksLink: () => rpc('rs_works_link').catch(() => ({})),
+  setWorksLink: (_, url, label) => rpc('rs_works_link_set', { p_url: url, p_label: label }),
 };
 
 export const rs = DEMO ? demo : real;

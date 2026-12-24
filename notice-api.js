@@ -39,7 +39,7 @@ const seed = () => ({ posts: [
 const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed();
 const save = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { fail('연습 모드에서는 작은 파일만 올릴 수 있어요'); } };
 const teacher = (me) => { if (me.kind !== 'teacher') fail('선생님만 할 수 있습니다'); };
-const can = (me, p) => me.kind === 'teacher' && (me.role === 'admin' || p.owner === 'me');
+const can = (me, p) => me.kind === 'teacher' && (me.role === 'admin' || (me.roles ?? []).includes('deputy') || p.owner === 'me');   // 부관리자도 고치고 지운다 (0041)
 const find = (s, id) => s.posts.find((p) => p.id === id) ?? fail('알림을 찾을 수 없습니다');
 
 const demo = {

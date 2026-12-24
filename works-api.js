@@ -66,6 +66,8 @@ const demo = {
   },
   async disconnect() { localStorage.removeItem(KEY); },
   async moveCerts() { return { moved: 0, failed: [], left: 0 }; },
+  async filesLeft() { return { files: 0, google: 2, google_private: 1, works: 0 }; },
+  async moveFiles() { return { moved: 0, failed: [], left: 0 }; },
   async putFile(file, { year, folders } = {}) { const w = load(); if (!w?.drive_id) fail('자료를 모을 공용 드라이브를 먼저 골라 주세요'); return { ok: true, name: file.name, path: `${w.drive} / 회현 아고라 / ${year || schoolYear()} / ${(folders?.length ? folders : ['기록 보관']).join(' / ')}` }; },
   async archive(from) { const w = load(); if (!w?.drive_id) fail('자료를 모을 공용 드라이브를 먼저 골라 주세요'); save({ ...w, archived_at: now(), files: (w.files ?? 0) + 1 }); return { done: 1, total: 1, next: null, path: `${w.drive} / 회현 아고라 / ${schoolYear()} / 기록 보관 / ${now().slice(0, 10)}` }; },
 };
@@ -84,6 +86,9 @@ const real = {
   test: () => call({ action: 'test' }),
   disconnect: () => call({ action: 'disconnect' }),
   moveCerts: () => call({ action: 'ct_move' }),
+  // 온라인 교무실: 아직 이 서버에 있는 파일 · 구글 링크 개수 (0039 실행 전에는 null), 서버의 교무실 파일을 웍스로 10개씩 옮기기
+  filesLeft: () => rpc('rs_works_left').catch(() => null),
+  moveFiles: () => call({ action: 'rs_move' }),
   archive: (from = 0) => call({ action: 'archive', from }),
   // 파일 하나를 웍스 "학년도 / folders…" 에 넣는다 (총 관리자). year 예: '2026학년도' (없으면 이번 학년도), folders 없으면 ['기록 보관']
   putFile(file, { year, folders } = {}) {

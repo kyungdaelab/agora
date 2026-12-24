@@ -20,6 +20,7 @@ import { newsFor, markSeen } from './news.js';
 import { makeBackup, saveBlob } from './backup.js';
 import { mountPrivacy } from './privacy.js';
 import { yearPanel } from './yearend.js';
+import { accountsPanel, logsPanel, consentPanel } from './privacy-admin.js';
 import { works, worksState, BROKEN_MSG } from './works-api.js';
 import { mountJournal, journalHome } from './journal.js';
 
@@ -47,7 +48,8 @@ async function run(btn, work, errBox) {
   finally { btn.disabled = false; }
 }
 
-const kindName = (me) => (me.kind === 'student' ? '학생' : me.role === 'admin' ? '관리자' : '선생님');
+const isDeputy = (me) => me.kind === 'teacher' && me.role !== 'admin' && (me.roles ?? []).includes('deputy');
+const kindName = (me) => (me.kind === 'student' ? '학생' : me.role === 'admin' ? '관리자' : isDeputy(me) ? '부관리자' : '선생님');
 
 // 네이버 웍스 연결 상태 (draw 에서 한 번 묻는다). 끊기면 모든 화면 맨 위에 알린다
 let worksNow = 'off';
@@ -58,7 +60,7 @@ function frame(me, ...body) {
   return [
     DEMO && h('div', { class: 'demo' }, h('div', { class: 'wrap' }, '연습 모드입니다. 실제 구글 로그인 없이 화면만 둘러봅니다. 여기서 적은 내용은 이 컴퓨터에만 남습니다.')),
     signedIn && worksNow === 'broken' && h('div', { class: 'works-down', role: 'alert' }, h('div', { class: 'wrap' }, '⚠ ', BROKEN_MSG,
-      me.role === 'admin' && h('a', { href: '#/', onclick: () => { worksOpen = true; } }, ' 첫 화면의 "네이버 웍스 연결"에서 다시 연결해 주세요.'))),
+      me.role === 'admin' && h('a', { href: '#/admin', onclick: () => { worksOpen = true; adminTab = 'data'; } }, ' 관리 화면의 "네이버 웍스 연결"에서 다시 연결해 주세요.'))),
     h('div', { class: 'wrap' },
       h('header', { class: 'top' },
         h('a', { class: 'brand', href: location.hash.startsWith('#/att') ? '#/att' : '#/' }, title),
@@ -158,11 +160,13 @@ function waitView(me) {
 // 한 줄에 한 명 "아이디 또는 메일, 이름, 담당". 엑셀 · 시트에서 복사해 붙여도 된다(칸은 쉼표나 탭으로 구분)
 // 방 관리자 역할 (총 관리자가 준다): [서버에 저장되는 이름, 화면에 보이는 이름, 할 수 있는 일]
 const ROOM_ROLES = [
+  ['deputy', '부관리자', '선생님 가입 승인 · 거절, 첫 화면 방 순서 바꾸기, 학생 알림판의 다른 선생님 글 고치기 · 지우기, 온라인 교무실 열람 기록 보기를 할 수 있습니다. 선생님 · 학생 명단, 백업, 계정 정리 같은 개인정보 관리는 할 수 없습니다.'],
   ['club', '창체관리자', '창체동아리의 기간 · 인원 설정, 동아리 넣기 · 폐쇄 · 되살리기 · 제거, 명단 내려받기를 할 수 있습니다.'],
   ['files', '자료관리자', '온라인 교무실에 묶음과 자료 링크를 넣고, 고치고, 지울 수 있고, 주간업무계획의 업무 · 담당자를 정합니다. (열람 기록은 관리자만 봅니다)'],
   ['after', '방과후관리자', '자율동아리(방과후) 방에서 프로그램과 학생 명단을 넣고, 강사에게 줄 출석 링크를 만들고, 출석부를 인쇄할 수 있습니다.'],
   ['cert', '이수증관리자', '이수증은 선생님이면 누구나 넣을 수 있습니다. 이수증관리자는 다른 선생님이 넣은 이수증까지 모두 고치고, 낸 파일을 모두 보고 받고 지울 수 있습니다.'],
 ];
+const ADMIN_ABOUT = '관리자(총 관리자)는 선생님 · 학생 명단, 관리자 · 부관리자 지정, 백업, 학년도 정리, 계정 정리, 이용 기록 점검, 사진 동의 같은 개인정보 관리와 다이나미스 코디네이터 일을 모두 할 수 있습니다.';
 let rosterOpen = false;   // 명단을 펴 둔 채로 넣고 빼도 접히지 않게 기억한다
 function parseRoster(text) {
   return text.split(/\r?\n/).map((line) => line.split(/[,\t]/).map((x) => x.trim())).filter((c) => c[0]).map(([id, name = '', duty = '']) => {
@@ -198,7 +202,7 @@ function rosterPanel(list) {
           h('span', {}, `${a.email} · ${a.joined ? '들어옴' : '아직 로그인 안 함'}`)),
         h('div', { class: 'acts' },
           ROOM_ROLES.map(([key, label, about]) => !a.admin && grant(key, label, about)),
-          grant('admin', '관리자', '관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.'),
+          grant('admin', '관리자', ADMIN_ABOUT),
           h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${a.email} 을 명단에서 뺄까요?\n이미 들어와 있는 계정은 그대로 남습니다.`)) run(e.target, () => api.allowedRemove(a.email)); } }, '빼기')));
     }));
 }
@@ -300,7 +304,7 @@ function staffPanel(list, me) {
     list.map((t) => {
       const isAdmin = t.role === 'admin', self = t.id === 'me' || t.id === me.id;
       const ask = isAdmin ? `${t.name} 님의 관리자 권한을 해제할까요?${self ? '\n해제하면 이 화면의 관리 기능을 더는 쓸 수 없습니다.' : ''}`
-        : `${t.name} 님을 관리자로 지정할까요?\n관리자는 선생님 승인 · 명단 · 관리자 지정과 다이나미스 코디네이터 일을 모두 할 수 있습니다.`;
+        : `${t.name} 님을 관리자로 지정할까요?\n${ADMIN_ABOUT}`;
       // 방 관리자 역할: 총 관리자가 준다. 서버에 0004_clubs.sql 을 실행하기 전에는 roles 가 없어 버튼을 숨긴다
       const has = (key) => (t.roles ?? []).includes(key);
       return h('div', { class: 'item' },
@@ -385,6 +389,18 @@ function worksPanel(st, me) {
         }
         say(`이수증 파일 ${moved}개를 웍스(${st.year} / 이수증)로 옮기고 이 서버에서는 지웠습니다.${left ? ` 옮기지 못한 파일 ${left}개${failed.length ? `(${failed.slice(0, 3).join(', ')}…)` : ''}가 남았습니다. 다시 눌러 보세요.` : ''}`);
       }) }, `이수증 파일 ${st.certs_left}개를 웍스로 옮기기`)),
+      // 온라인 교무실 (db/0039_works_files.sql): 올린 파일은 웍스로 옮기고, 구글 드라이브 링크는 자료관리자가 [고치기 → 파일로 바꾸기]로 하나씩 옮긴다
+      st.rs && h('p', { class: 'hint' }, h('b', {}, '온라인 교무실 파일'), st.rs.files > 0 ? ` · 아직 이 서버에 있는 파일 ${st.rs.files}개 (새로 올리는 것은 웍스로 갑니다)` : ' · 올린 파일은 모두 웍스에 있습니다',
+        st.rs.google > 0 ? ` · 구글 드라이브에 걸어 둔 링크 ${st.rs.google}개${st.rs.google_private ? `(그중 개인정보 표시 ${st.rs.google_private}개)` : ''}는 자동으로 옮길 수 없어, 온라인 교무실에서 [고치기 → 이 링크를 파일로 바꾸기]로 하나씩 옮겨 주세요` : ''),
+      st.rs?.files > 0 && h('div', { class: 'acts' }, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+        let moved = 0, failed = [], left = st.rs.files;
+        for (let round = 0; round < 100 && left > 0; round++) {
+          const r = await works.moveFiles(); moved += r.moved; failed = r.failed; left = r.left;
+          say(`옮기는 중… ${moved}개 옮김 · 남은 ${left}개`);
+          if (!r.moved) break;
+        }
+        say(`온라인 교무실 파일 ${moved}개를 웍스(${st.year} / 온라인 교무실)로 옮기고 이 서버에서는 지웠습니다.${left ? ` 옮기지 못한 파일 ${left}개${failed.length ? `(${failed.slice(0, 3).join(', ')}…)` : ''}가 남았습니다. 다시 눌러 보세요.` : ''}`);
+      }) }, `온라인 교무실 파일 ${st.rs.files}개를 웍스로 옮기기`)),
       h('p', { class: 'hint' }, h('b', {}, '기록 보관'), ` · 서버의 모든 기록(명단 · 성적확인서 · 서명 · 신청 등)을 표마다 엑셀(CSV) 파일로 웍스 "${st.year} / 기록 보관 / 날짜" 폴더에 남깁니다. 한 달에 한 번, 학기 말과 학년도 말에는 꼭 해 주세요.`, st.archived_at ? ` 마지막 보관: ${st.archived_at}` : ' 아직 보관한 적이 없습니다.'),
       h('div', { class: 'acts' }, h('button', { class: 'btn small', onclick: (e) => {
         if (sure('서버의 모든 기록을 웍스 공용 드라이브에 보관할까요?\n학생 이름 · 성적 · 서명이 들어 있는 파일이 웍스에 생깁니다. 공용 드라이브를 볼 수 있는 사람을 꼭 필요한 관리자로만 정해 두세요.')) act(e.currentTarget, async () => {
@@ -406,21 +422,89 @@ function worksPanel(st, me) {
 const canEnter = (room, me) => room.who === 'all' || me.kind === 'teacher';
 const AIEP_URL = 'https://ai.jbedu.kr/';
 let ordering = null;   // 관리자가 방 순서 · 중요 표시를 바꾸는 중이면 { order: [방 id], hot: [중요한 방 id] }
-async function homeView(me) {
+// ── 관리 화면(#/admin): 첫 화면에 늘어서 있던 관리 칸을 탭 네 개로 모았다
+//   총 관리자: 네 탭 모두.  부관리자(0041): "승인 · 운영" 탭만 (나머지는 개인정보라 서버도 거절한다)
+let adminTab = sessionStorage.getItem('sr_admin_tab') || 'ops';
+let startOrdering = false;   // 관리 화면에서 "방 순서 바꾸기"를 누르면 첫 화면으로 가서 바로 바꾸는 상태로 연다
+const ADMIN_TABS = [
+  ['ops', '승인 · 운영'],
+  ['people', '선생님 · 학생 명단'],
+  ['data', '백업 · 웍스 · 학년도'],
+  ['privacy', '개인정보 보호'],
+];
+async function adminView(me) {
   const admin = me.kind === 'teacher' && me.role === 'admin';
-  const waiting = admin ? await api.pendingTeachers() : [];
-  // 서버에 0003_admins.sql 을 아직 실행하지 않았으면 목록을 못 받는다. 그때는 이 칸만 빼고 나머지는 그대로 보여 준다
-  const staff = admin ? await api.staffList().catch(() => null) : null;
-  const ids = admin ? await api.studentIds().catch(() => null) : null;   // 0005_student_ids.sql 실행 전에는 이 칸을 숨긴다
-  const idGroups = ids ? await api.studentGroups().catch(() => null) : null;   // 0022_id_groups.sql 실행 전에는 분류 없이 보여 준다
-  // 네이버 웍스 로그인에서 돌아왔으면 연결을 마무리한다 (works-api.js 가 주소에서 받아 둔 것)
-  const nwBack = admin ? sessionStorage.getItem('nw_back') : null;
-  if (nwBack) {
-    sessionStorage.removeItem('nw_back'); worksOpen = true;
-    try { await works.finish(JSON.parse(nwBack)); worksNote = '네이버 웍스를 연결했습니다. 이제 자료를 모을 공용 드라이브를 골라 주세요.'; }
-    catch (e) { worksNote = e?.message || String(e); }
+  if (!admin && !isDeputy(me)) { location.hash = '#/'; return []; }
+  const tabs = admin ? ADMIN_TABS : ADMIN_TABS.slice(0, 1);
+  if (!tabs.some(([k]) => k === adminTab)) adminTab = 'ops';
+  const pick = (k) => { adminTab = k; sessionStorage.setItem('sr_admin_tab', k); draw(); };
+  let body;
+  if (adminTab === 'ops') {
+    let waiting = [], waitErr = '';
+    try { waiting = await api.pendingTeachers(); } catch (e) { waitErr = admin ? (e?.message || String(e)) : '서버에 0041_deputy.sql 을 아직 실행하지 않아 부관리자는 승인 목록을 볼 수 없습니다. 총 관리자에게 알려 주세요.'; }
+    body = [
+      h('p', { class: 'section' }, `승인을 기다리는 선생님 ${waiting.length}명`),
+      h('div', { class: 'panel' },
+        waitErr ? h('div', { class: 'empty' }, waitErr)
+        : waiting.length === 0 ? h('div', { class: 'empty' }, '기다리는 신청이 없습니다.') : waiting.map((w) => h('div', { class: 'item' },
+          h('div', {}, h('b', {}, w.name), ` · ${w.duty}`, h('span', {}, `${w.email} · ${w.at ?? ''}`)),
+          h('div', { class: 'acts' },
+            h('button', { class: 'btn small', onclick: (e) => run(e.target, () => api.decideTeacher(w.id, true)) }, '승인'),
+            h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
+      h('p', { class: 'section' }, '다른 방에서 하는 운영 일'),
+      h('div', { class: 'panel' },
+        h('div', { class: 'item' },
+          h('div', {}, h('b', {}, '첫 화면 방 순서 · 중요 표시'), h('span', {}, '모든 선생님 · 학생의 첫 화면에 그대로 나옵니다')),
+          h('div', { class: 'acts' }, h('button', { class: 'btn small ghost', onclick: () => { startOrdering = true; location.hash = '#/'; } }, '바꾸러 가기'))),
+        h('div', { class: 'item' },
+          h('div', {}, h('b', {}, '학생 알림판'), h('span', {}, '다른 선생님이 올린 알림도 알림판에서 바로 고치거나 지울 수 있습니다')),
+          h('div', { class: 'acts' }, h('a', { class: 'btn small ghost', href: '#/room/notice' }, '알림판 열기'))),
+        h('div', { class: 'item' },
+          h('div', {}, h('b', {}, '온라인 교무실 열람 기록'), h('span', {}, '개인정보 자료를 누가 열었는지는 온라인 교무실의 [열람 기록] 버튼에서 봅니다')),
+          h('div', { class: 'acts' }, h('a', { class: 'btn small ghost', href: '#/room/files' }, '온라인 교무실 열기')))),
+      !admin && h('p', { class: 'hint adm-note' }, '부관리자는 개인정보를 다루지 않는 운영 일만 맡습니다. 선생님 · 학생 명단, 권한 주기, 백업, 네이버 웍스, 학년도 정리, 계정 정리, 이용 기록 점검, 사진 동의 명단은 총 관리자만 다룹니다.'),
+    ];
+  } else if (adminTab === 'people') {
+    // 서버에 0003 · 0005 · 0022 를 아직 실행하지 않았으면 그 칸만 빼고 보여 준다
+    const staff = await api.staffList().catch(() => null);
+    const ids = await api.studentIds().catch(() => null);
+    const idGroups = ids ? await api.studentGroups().catch(() => null) : null;
+    body = [
+      h('p', { class: 'hint adm-note' }, '부관리자는 "들어온 선생님"에서 선생님 이름 옆의 [부관리자 지정] 버튼으로 줍니다.'),
+      rosterPanel(await api.allowedList()),
+      staff && staffPanel(staff, me),
+      ids && studentPanel(ids, idGroups),
+    ];
+  } else if (adminTab === 'data') {
+    // 네이버 웍스 로그인에서 돌아왔으면 연결을 마무리한다 (works-api.js 가 주소에서 받아 둔 것)
+    const nwBack = sessionStorage.getItem('nw_back');
+    if (nwBack) {
+      sessionStorage.removeItem('nw_back'); worksOpen = true;
+      try { await works.finish(JSON.parse(nwBack)); worksNote = '네이버 웍스를 연결했습니다. 이제 자료를 모을 공용 드라이브를 골라 주세요.'; }
+      catch (e) { worksNote = e?.message || String(e); }
+    }
+    const worksSt = await works.status().catch((e) => ({ error: e?.message || String(e) }));
+    if (worksSt?.ready) worksSt.rs = await works.filesLeft();      // 온라인 교무실 파일 · 구글 링크 개수 (0039 실행 전에는 null)
+    body = [backupPanel(), worksPanel(worksSt, me), yearPanel()];
+  } else {
+    body = [
+      accountsPanel(), logsPanel(), consentPanel(),
+      h('p', { class: 'hint adm-note' }, '개인정보 처리 안내 화면(책임자 · 연락처 · 시행일)은 ', h('a', { href: '#/privacy' }, '개인정보 처리 안내'), ' 화면 아래의 [학교가 정할 칸 고치기]에서 고칩니다.'),
+    ];
   }
-  const worksSt = admin ? await works.status().catch((e) => ({ error: e?.message || String(e) })) : null;
+  return frame(me,
+    h('a', { class: 'back', href: '#/' }, '← 첫 화면'),
+    h('div', { class: 'roomhead' }, h('h1', {}, admin ? '관리 화면' : '관리 화면 (부관리자)')),
+    tabs.length > 1 && h('nav', { class: 'adm-tabs', 'aria-label': '관리 화면 탭' },
+      tabs.map(([k, label]) => h('button', { class: 'adm-tab' + (k === adminTab ? ' on' : ''), 'aria-current': k === adminTab ? 'page' : null, onclick: () => pick(k) }, label))),
+    ...body);
+}
+
+async function homeView(me) {
+  const admin = me.kind === 'teacher' && me.role === 'admin', ops = admin || isDeputy(me);
+  // 네이버 웍스 로그인에서 돌아왔으면 관리 화면에서 연결을 마무리한다
+  if (admin && sessionStorage.getItem('nw_back')) { adminTab = 'data'; location.hash = '#/admin'; return []; }
+  const waiting = ops ? await api.pendingTeachers().catch(() => []) : [];
   const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   // 새 소식: 새로 올라온 알림 · 서명할 성적확인서. 누르면 그 방으로 가고 사라진다 (7일이 지나도 사라진다)
   const news = await newsFor(me).catch(() => []);
@@ -431,6 +515,7 @@ async function homeView(me) {
   const sorted = (list) => { const rank = (r) => { const i = list.indexOf(r.id); return i < 0 ? 1000 + ROOMS.indexOf(r) : i; }; return [...ROOMS].sort((a, b) => rank(a) - rank(b)); };
   const move = (id, by) => { const o = ordering.order, i = o.indexOf(id), j = i + by; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; draw(); };
   const mark = (id) => { ordering.hot = ordering.hot.includes(id) ? ordering.hot.filter((x) => x !== id) : [...ordering.hot, id]; draw(); };
+  if (startOrdering && ops) { startOrdering = false; ordering = { order: sorted(saved).map((r) => r.id), hot: [...hot] }; }
   const seeNews = (x) => { markSeen(me, [x.id]); if (x.post) sessionStorage.setItem('nb_jump', x.post); if (x.tab) sessionStorage.setItem('sg_tab', x.tab); };
   return frame(me,
     h('section', { class: 'hero' },
@@ -447,21 +532,13 @@ async function homeView(me) {
       news.length > 3 && h('button', { class: 'link news-more', onclick: (e) => { document.querySelector('.news')?.classList.add('open'); e.currentTarget.remove(); } }, `${Math.min(news.length, 8) - 3}건 더 보기`),
       news.length > 8 && h('p', { class: 'muted news-item more' }, `외 ${news.length - 8}건은 학생 알림판에서 볼 수 있습니다.`)),
     journals,
-    admin && h('p', { class: 'section' }, `승인을 기다리는 선생님 ${waiting.length}명`),
-    admin && h('div', { class: 'panel' },
-      waiting.length === 0 ? h('div', { class: 'empty' }, '기다리는 신청이 없습니다.') : waiting.map((w) => h('div', { class: 'item' },
-        h('div', {}, h('b', {}, w.name), ` · ${w.duty}`, h('span', {}, `${w.email} · ${w.at ?? ''}`)),
-        h('div', { class: 'acts' },
-          h('button', { class: 'btn small', onclick: (e) => run(e.target, () => api.decideTeacher(w.id, true)) }, '승인'),
-          h('button', { class: 'btn small danger', onclick: (e) => { if (sure(`${w.name} 님의 신청을 거절할까요?`)) run(e.target, () => api.decideTeacher(w.id, false)); } }, '거절'))))),
-    admin && rosterPanel(await api.allowedList()),
-    staff && staffPanel(staff, me),
-    ids && studentPanel(ids, idGroups),
-    admin && backupPanel(),
-    admin && worksPanel(worksSt, me),
-    admin && yearPanel(),
+    // 관리 칸은 관리 화면(#/admin)으로 옮겼다. 첫 화면에는 들어가는 카드와 알릴 것만 남긴다
+    ops && h('a', { class: 'adm-card', href: '#/admin', onclick: () => { adminTab = 'ops'; sessionStorage.setItem('sr_admin_tab', 'ops'); } },
+      h('div', {}, h('b', {}, admin ? '관리 화면' : '관리 화면 (부관리자)'),
+        h('span', {}, admin ? '선생님 승인 · 명단 · 백업 · 네이버 웍스 · 학년도 정리 · 개인정보 보호' : '선생님 승인 · 방 순서 · 알림판 · 열람 기록')),
+      waiting.length > 0 ? h('span', { class: 'tag hot' }, `승인 대기 ${waiting.length}명`) : h('span', { class: 'adm-go' }, '열기 →')),
     h('div', { class: 'section roomsbar' }, h('span', {}, ordering ? '방 순서 · 중요 표시 바꾸기 — 바꾼 뒤 저장해 주세요' : '방'),
-      admin && (ordering
+      ops && (ordering
         ? h('span', { class: 'acts' },
             h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await api.roomOrderSet(ordering); ordering = null; }) }, '저장'),
             h('button', { class: 'btn small ghost', onclick: () => { ordering = null; draw(); } }, '취소'))
@@ -544,7 +621,7 @@ async function draw() {
   else if (me.kind === 'pending' || me.kind === 'rejected') view = waitView(me);
   else {
     room = ROOMS.find((r) => location.hash === '#/room/' + r.id && canEnter(r, me));
-    view = room ? roomView(me, room) : await homeView(me);
+    view = room ? roomView(me, room) : location.hash === '#/admin' ? await adminView(me) : await homeView(me);
   }
   app.replaceChildren(...view.filter(Boolean));
   const mount = { dynamis: mountDynamis, club: mountClub, files: mountFiles, afterschool: mountAfter, grades: mountSign, notice: mountNotice, journal: mountJournal }[room?.id];

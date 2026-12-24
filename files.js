@@ -23,6 +23,8 @@ export async function mountFiles(root, me) {
   root.innerHTML = '<div class="card">불러오는 중…</div>';
   try { B = await rs.boot(me); }
   catch (e) { root.innerHTML = `<div class="card"><h2>들어올 수 없어요</h2><p>${esc(e.message ?? e)}</p></div>`; return; }
+  // 맨 위의 [네이버 웍스 공유 폴더 열기] 버튼 (관리자 · 자료관리자가 주소를 정한다)
+  let W = await rs.worksLink().catch(() => ({})), worksEdit = false;
 
   const kids = (id) => B.pages.filter((p) => (p.parent ?? null) === id).sort(bySort);
   const page = (id) => B.pages.find((p) => p.id === id);
@@ -70,8 +72,9 @@ export async function mountFiles(root, me) {
     const body = (groups.map((g, n) => `<div class="card">${g.h ? `<h3>${esc(g.h)}</h3>` : ''}${g.items.map(item).join('')}${addIn(g, n)}</div>`).join('')
       || (editing && cur ? '' : `<div class="card muted">${top ? '이 묶음에는 아직 자료가 없어요' : '아직 자료가 없어요. 관리자가 "고치기"에서 묶음과 링크를 넣을 수 있습니다'}</div>`)) + addNew;
 
-    const tools = B.canEdit ? `<div class="dy-row rs-admin">
-        <button class="btn small ${editing ? '' : 'ghost'}" data-act="toggle">${editing ? '고치기 끝내기' : '고치기'}</button>
+    // 부관리자는 고치기 없이 열람 기록만 본다 (canLog)
+    const tools = B.canEdit || B.canLog ? `<div class="dy-row rs-admin">
+        ${B.canEdit ? `<button class="btn small ${editing ? '' : 'ghost'}" data-act="toggle">${editing ? '고치기 끝내기' : '고치기'}</button>` : ''}
         ${B.canLog ?? B.canEdit ? '<button class="btn small ghost" data-act="log">열람 기록</button>' : ''}
       </div>${editing ? '<div class="note mint rs-how"><b>+</b> 표시를 누르면 그 자리에 새로 만들어집니다. 묶음 줄 끝의 <b>+ 큰 묶음 · + 작은 묶음</b>, 자료 카드의 <b>+ 자료 넣기</b>(링크 · 파일).</div>' : ''}` : '';
     // 지금 보고 있는 묶음 (고치는 중에만): 이름 · 연도 고치기와 지우기
@@ -79,8 +82,16 @@ export async function mountFiles(root, me) {
         <span class="rs-tools"><button class="btn small ghost" data-act="editPage">이름 · 연도 고치기</button><button class="btn small danger" data-act="delPage">이 묶음 지우기</button></span></div>` : '';
     const subNav = subs.length || (editing && top) ? `<nav class="dy-nav rs-sub">${own.length && subs.length ? `<button data-sub="" class="${sub ? '' : 'on'}">전체</button>` : ''}${subs.map((p) => `<button data-sub="${p.id}" class="${p.id === sub ? 'on' : ''}">${esc(p.title)}</button>`).join('')}${editing ? '<button class="rs-plus" data-act="newSub">+ 작은 묶음</button>' : ''}</nav>` : '';
 
+    const worksBox = worksEdit ? `<div class="card rs-form rs-works-set"><h3>네이버 웍스 공유 폴더 버튼</h3>
+        <p class="muted">웍스 드라이브에서 선생님들과 함께 볼 폴더를 열고, 주소창의 주소(또는 [링크 복사])를 붙여 넣어 주세요. 선생님들이 웍스에 로그인돼 있고 웍스에서 그 폴더를 볼 권한이 있어야 열립니다. 비우고 저장하면 버튼이 사라집니다.</p>
+        <label for="rs_wurl">폴더 주소</label><input id="rs_wurl" maxlength="600" value="${esc(W.url ?? '')}" placeholder="https://drive.worksmobile.com/…">
+        <label for="rs_wlabel">버튼 이름 (비우면 "네이버 웍스 공유 폴더")</label><input id="rs_wlabel" maxlength="40" value="${esc(W.label ?? '')}" placeholder="예: 교무실 공유 폴더">
+        <div class="dy-row"><button class="btn" data-act="saveWorks">저장</button><button class="btn ghost" data-act="worksCancel">취소</button></div></div>`
+      : W.url || (editing && B.canEdit) ? `<div class="rs-works">${W.url ? `<a class="btn rs-works-btn" href="${esc(W.url)}" target="_blank" rel="noopener noreferrer">📁 ${esc(W.label || '네이버 웍스 공유 폴더')} 열기 ↗</a> <span class="muted">네이버 웍스에 로그인돼 있어야 열립니다</span>` : ''}
+          ${editing && B.canEdit ? `<button class="btn small ghost" data-act="worksEdit">${W.url ? '웍스 폴더 주소 고치기' : '+ 네이버 웍스 공유 폴더 버튼 만들기'}</button>` : ''}</div>` : '';
     $('rs-main').innerHTML = `
       <div class="note">선생님만 볼 수 있는 방입니다. <b>개인정보</b> 표시가 있는 자료는 열 때마다 누가 열었는지 기록됩니다. 화면을 찍거나 주소를 밖으로 옮기지 말아 주세요.</div>
+      ${worksBox}
       ${tools}
       ${yearNav}${nav}
       ${subNav}
@@ -107,7 +118,10 @@ export async function mountFiles(root, me) {
       ${form.id ? '' : `<div class="rs-mode" role="group" aria-label="자료 종류">${mode('link', '🔗 링크 (주소)')}${mode('file', '📄 파일 올리기')}</div>`}
       ${isFile ? (form.id ? `<p class="muted">파일: ${esc(form.fileName)} (${size(form.size)}) — 파일을 바꾸려면 지우고 다시 넣어 주세요</p>`
           : `<label for="rs_file">파일 고르기 (PDF · 한글 · 엑셀 · 워드 · 파워포인트 · 사진 · zip, 20MB 까지)</label><input id="rs_file" type="file" accept=".pdf,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.zip,.txt,.csv">`)
-        : `<label for="rs_url">주소 (https:// 로 시작)${form.id && form.private ? ' — 그대로 두려면 비움' : ''}</label><input id="rs_url" maxlength="600" value="${esc(form.url)}" placeholder="https://">`}
+        : `<label for="rs_url">주소 (https:// 로 시작)${form.id && form.private ? ' — 그대로 두려면 비움' : ''}</label><input id="rs_url" maxlength="600" value="${esc(form.url)}" placeholder="https://">
+          ${form.id ? `<details class="rs-conv"><summary>📄 이 링크를 파일로 바꾸기 (구글 문서 → 학교 저장소)</summary>
+            <p class="muted">구글 문서 · 시트라면 먼저 구글에서 [파일 → 다운로드](한글 · 엑셀 · PDF 등)로 받은 뒤 아래에서 고르세요. 이름 · 제목 · 개인정보 표시는 그대로이고, 링크 대신 올린 파일이 열립니다. 네이버 웍스가 연결돼 있으면 웍스에 저장됩니다. 구글의 원래 문서는 지워지지 않으니, 확인한 뒤 구글에서 직접 정리해 주세요.</p>
+            <input id="rs_conv" type="file" accept=".pdf,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.zip,.txt,.csv"></details>` : ''}`}
       <label for="rs_title">이름 (화면에 보일 글)</label><input id="rs_title" maxlength="80" value="${esc(form.title)}" placeholder="예: 학사일정표">
       <div class="chk gap"><label><input type="checkbox" id="rs_private" ${form.private ? 'checked' : ''}> 개인정보가 든 자료 (열 때마다 기록)</label></div>
       <details class="rs-more" ${form.id ? 'open' : ''}><summary>더 정하기 (제목 · 순서 · 연도${isFile ? '' : ' · 화면에 끼워 보이기'})</summary>
@@ -119,7 +133,14 @@ export async function mountFiles(root, me) {
   }
 
   const acts = {
-    toggle: () => { editing = !editing; form = null; draw(); },
+    toggle: () => { editing = !editing; form = null; worksEdit = false; draw(); },
+    worksEdit: () => { worksEdit = true; draw(); $('rs_wurl')?.focus(); },
+    worksCancel: () => { worksEdit = false; draw(); },
+    saveWorks: async () => {
+      const url = $('rs_wurl').value.trim(), label = $('rs_wlabel').value.trim();
+      try { await rs.setWorksLink(me, url, label); W = url ? { url, label } : {}; worksEdit = false; draw(); toast(url ? '버튼을 만들었어요' : '버튼을 없앴어요'); }
+      catch (e) { toast(e); }
+    },
     cancel: () => { form = null; draw(); },
     // 개인정보 링크: 창을 먼저 열어 두고(브라우저가 막지 않게) 서버가 준 주소로 보낸다
     open: async (id) => {
@@ -158,10 +179,11 @@ export async function mountFiles(root, me) {
       const isFile = form.id ? !!form.file : form.mode === 'file', file = $('rs_file')?.files[0];
       if (isFile && !form.id && !file) return toast('올릴 파일을 골라 주세요');
       if (!p.title) return toast('이름을 적어 주세요');
-      if (isFile) {   // 새 파일은 먼저 올리고 나서 적는다. 적다가 실패하면 올린 파일을 도로 지운다
-        if (form.id) return act(() => rs.saveLink(me, p), '저장했어요');
+      const conv = !isFile && form.id ? $('rs_conv')?.files[0] : null;
+      if (isFile || conv) {   // 새 파일은 먼저 올리고 나서 적는다. 적다가 실패하면 올린 파일을 도로 지운다
+        if (form.id && !conv) return act(() => rs.saveLink(me, p), '저장했어요');
         toast('파일을 올리는 중…');
-        return act(async () => { const up = await rs.upload(me, file); try { await rs.saveLink(me, { ...p, url: '', ...up }); } catch (e) { await rs.removeFiles(me, [up.path]).catch(() => {}); throw e; } }, '올렸어요');
+        return act(async () => { const up = await rs.upload(me, conv ?? file, form.page); try { await rs.saveLink(me, { ...p, url: '', embed: false, ...up }); } catch (e) { await rs.removeFiles(me, [up.path]).catch(() => {}); throw e; } }, conv ? '링크를 파일로 바꿨어요' : '올렸어요');
       }
       try { if (!p.url && form.id && form.private) p.url = await rs.open(me, form.id); } catch (e) { return toast(e); }   // 주소를 비워 두면 전의 주소 그대로
       act(() => rs.saveLink(me, p), '저장했어요');

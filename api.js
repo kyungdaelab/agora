@@ -44,7 +44,7 @@ const demo = {
     const listed = (s.allowed ?? []).find((a) => a.email === email);   // 명단에 미리 있으면 승인 없이 바로 선생님
     const ids = s.studentIds ?? [], isStudent = ids.includes(email);
     const info = (s.studentInfo ?? {})[email];   // 학생 명단에 학번 · 이름까지 있으면 적는 화면 없이 바로 학생
-    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files', 'cert', 'after'].filter((r) => listed[r]), email, name: listed.name || 'example' }
+    s.me = listed ? { kind: 'teacher', role: listed.admin ? 'admin' : 'teacher', roles: ['club', 'files', 'cert', 'after', 'deputy'].filter((r) => listed[r]), email, name: listed.name || 'example' }
       : want === 'student' && info ? { kind: 'student', email, ...info }
       : { kind: 'new', email, isStudent, studentOk: isStudent || !ids.length };
     save(s);
@@ -81,7 +81,7 @@ const demo = {
   },
   async studentIdsRemove(email) { const s = load(); s.studentIds = (s.studentIds ?? []).filter((e) => e !== email); save(s); },
   async studentIdsClear(grp) { const all = grp == null ? [] : (await demo.studentIds()).filter((i) => i.grp !== grp).map((i) => i.email); const s = load(); s.studentIds = all; save(s); },
-  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, files: false, cert: false, after: false, ...a })); },
+  async allowedList() { return (load().allowed ?? []).map((a) => ({ admin: false, club: false, files: false, cert: false, after: false, deputy: false, ...a })); },
   async allowedGrant(email, grant, on) { const s = load(); s.allowed.find((a) => a.email === email)[grant] = on; save(s); },
   async allowedAdd(rows) {
     const s = load(); s.allowed ??= [];
@@ -133,7 +133,12 @@ const real = {
     const c = await client();
     const { data } = await c.auth.getSession();
     if (!data.session) return { kind: 'none' };
-    try { return await rpc('sr_whoami'); }
+    try {
+      const me = await rpc('sr_whoami');
+      // 부관리자 · 방 관리자 같은 권한 목록 (db/0041_deputy.sql). 실행 전에는 빈 목록으로 두고, 각 방은 예전처럼 서버에 따로 묻는다
+      if (me.kind === 'teacher') me.roles = await rpc('sr_my_roles').catch(() => []);
+      return me;
+    }
     catch (e) {
       // 들어올 수 없는 계정(교육청 계정도 아니고 학생 명단에도 없음): 로그아웃시키고 까닭을 로그인 화면에 보여 준다
       if (!/계정/.test(e.message)) throw e;

@@ -766,3 +766,52 @@ dialog.jn-view .un-player { width: 100%; aspect-ratio: 16 / 9; border: 0; border
 .yr-close { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .yr-close input { width: 170px; min-height: 38px; }
 @media (max-width: 640px) { .pv table { font-size: 13px; } .pv th, .pv td { padding: 6px; } .yr-close input { width: 100%; } }
+/* 온라인 교무실: 네이버 웍스 공유 폴더 버튼 */
+.rs-works { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.rs-works-btn { background: #00c73c; border-color: #00c73c; color: #fff; }
+.rs-works-btn:hover { filter: brightness(0.95); }
+.rs-works-set { margin: 12px 0; }
+@media (max-width: 640px) { .rs-works-btn { width: 100%; justify-content: center; text-align: center; } }
+
+/* 개인정보 안내: 조항 목차 · 학운위 체크리스트 */
+.pv ol { padding-left: 22px; }
+.pv-toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 6px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; }
+.pv-toc a { color: inherit; text-decoration: none; }
+.pv-toc a:hover { text-decoration: underline; }
+.pv-check { margin-top: 36px; padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.pv-check h2 { margin-top: 0; }
+.pv-ok { text-align: center !important; }
+@media print {
+  html.pv-print body * { visibility: hidden !important; }
+  html.pv-print .pv-check, html.pv-print .pv-check * { visibility: visible !important; }
+  html.pv-print .pv-check { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
+  html.pv-print .pv-noprint { display: none !important; }
+}
+/* 관리자: 계정 정리 · 이용 기록 점검 · 사진 동의 (privacy-admin.js) */
+.pa h4 { margin: 18px 0 6px; font-size: 15px; }
+.pa-table { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 10px; margin: 8px 0; }
+.pa-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.pa-table th, .pa-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.pa-table th { position: sticky; top: 0; background: #f4f2ee; white-space: nowrap; }
+.pa-table tr.on td { background: #fff3f0; }
+.pa-table .tag { margin-left: 6px; }
+.pa-mail { color: var(--sub); word-break: break-all; }
+.pa-q { min-width: 220px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.pa-del input { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; min-width: 160px; }
+.pa-paste { margin: 8px 0; }
+.pa-paste textarea { width: 100%; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
+.tag.warn { background: #fdecea; color: var(--danger); }
+/* 관리 화면(#/admin)과 첫 화면의 관리 카드 */
+.adm-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 32px; padding: 18px 22px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.adm-card:hover { border-color: var(--accent); }
+.adm-card b { display: block; font-size: 1.05rem; }
+.adm-card div span { display: block; color: var(--sub); font-size: var(--t-small); margin-top: 4px; }
+.adm-card .tag { flex: none; }
+.adm-go { flex: none; color: var(--accent); font-weight: 600; }
+.adm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 28px; border-bottom: 1px solid var(--line); }
+.adm-tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; font: inherit; color: var(--sub); cursor: pointer; margin-bottom: -1px; }
+.adm-tab:hover { color: var(--text); }
+.adm-tab.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+.adm-note { margin: -16px 0 32px; }
+@media (max-width: 600px) { .adm-card { flex-direction: column; align-items: flex-start; } .adm-tab { padding: 8px 10px; } }
