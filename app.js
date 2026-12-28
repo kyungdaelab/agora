@@ -9,6 +9,7 @@ import { mountDynamis } from './dynamis.js';
 import { mountClub } from './club.js';
 import { readTable } from './xlsx.js';
 import { mountFiles } from './files.js';
+import { rs } from './files-api.js';
 import { sure, tell } from './ask.js';
 import { mountAfter } from './after.js';
 import { mountAttend, mountAttendEntry } from './attend.js';
@@ -421,6 +422,7 @@ function worksPanel(st, me) {
 // ── 첫 화면: 방 카드
 const canEnter = (room, me) => room.who === 'all' || me.kind === 'teacher';
 const AIEP_URL = 'https://ai.jbedu.kr/';
+const WORKS_DRIVE_URL = 'https://drive.worksmobile.com/';   // 웍스 폴더 주소를 아직 정하지 않았을 때
 let ordering = null;   // 관리자가 방 순서 · 중요 표시를 바꾸는 중이면 { order: [방 id], hot: [중요한 방 id] }
 // ── 관리 화면(#/admin): 첫 화면에 늘어서 있던 관리 칸을 탭 네 개로 모았다
 //   총 관리자: 네 탭 모두.  부관리자(0041): "승인 · 운영" 탭만 (나머지는 개인정보라 서버도 거절한다)
@@ -516,14 +518,20 @@ async function homeView(me) {
   const move = (id, by) => { const o = ordering.order, i = o.indexOf(id), j = i + by; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; draw(); };
   const mark = (id) => { ordering.hot = ordering.hot.includes(id) ? ordering.hot.filter((x) => x !== id) : [...ordering.hot, id]; draw(); };
   if (startOrdering && ops) { startOrdering = false; ordering = { order: sorted(saved).map((r) => r.id), hot: [...hot] }; }
+  // 선생님에게만: 네이버 웍스 학교 공용 폴더 바로가기 (주소는 온라인 교무실 [고치기]에서 정한 웍스 폴더 주소를 함께 쓴다)
+  const worksUrl = me.kind === 'teacher' ? ((await rs.worksLink().catch(() => ({}))).url || WORKS_DRIVE_URL) : '';
   const seeNews = (x) => { markSeen(me, [x.id]); if (x.post) sessionStorage.setItem('nb_jump', x.post); if (x.tab) sessionStorage.setItem('sg_tab', x.tab); };
   return frame(me,
     h('section', { class: 'hero' },
       h('p', { class: 'date' }, today),
       h('h1', {}, me.name ? `${me.name}${me.kind === 'student' ? '' : ' 선생님'},` : '안녕하세요,', h('br'), '어디로 갈까요?'),
-      h('a', { class: 'aiep', href: AIEP_URL, target: '_blank', rel: 'noopener' },
-        h('span', { class: 'aiep-sub' }, '클래스룸 · 수업 도구'),
-        h('span', { class: 'aiep-main' }, 'AIEP 바로가기 ↗'))),
+      h('div', { class: 'hero-go' },
+        worksUrl && h('a', { class: 'aiep works', href: worksUrl, target: '_blank', rel: 'noopener' },
+          h('span', { class: 'aiep-sub' }, '네이버 웍스 드라이브'),
+          h('span', { class: 'aiep-main' }, '학교 공용 바로가기 ↗')),
+        h('a', { class: 'aiep', href: AIEP_URL, target: '_blank', rel: 'noopener' },
+          h('span', { class: 'aiep-sub' }, '클래스룸 · 수업 도구'),
+          h('span', { class: 'aiep-main' }, 'AIEP 바로가기 ↗')))),
     news.length > 0 && h('section', { class: 'news', 'aria-label': '새 소식' },
       h('div', { class: 'news-head' }, h('b', {}, `🔔 새 소식 ${news.length}건`),
         h('button', { class: 'link', onclick: () => { markSeen(me, news.map((x) => x.id)); document.querySelector('.news')?.remove(); } }, '모두 확인')),

@@ -539,11 +539,14 @@ body.kiosk header, body.kiosk .back, body.kiosk .roomhead, body.kiosk .sg-tabs, 
 @media (max-width: 640px) { .install.on-phone b { white-space: nowrap; font-size: 14px; } .install.on-phone { gap: 8px; padding: 10px 12px; } .install.on-phone img { width: 32px; height: 32px; } .install.on-phone .btn { padding-left: 10px; padding-right: 10px; font-size: 13px; } }
 /* 첫 화면: AIEP 바로가기, 방 순서 · 중요 표시 */
 section.hero { position: relative; }
-.hero .aiep { position: absolute; right: 0; bottom: 36px; text-decoration: none; display: inline-flex; flex-direction: column; gap: 2px;
+.hero .hero-go { position: absolute; right: 0; bottom: 36px; display: flex; gap: 12px; }
+.hero .aiep { text-decoration: none; display: inline-flex; flex-direction: column; gap: 2px;
   padding: 14px 26px 16px; border-radius: 16px; background: var(--accent); color: #fff;
   box-shadow: 0 6px 18px rgba(29, 92, 72, .28); transition: transform .15s, box-shadow .15s, background .15s; }
 .hero .aiep:hover { background: #164a3a; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(29, 92, 72, .34); }
 .hero .aiep:focus-visible { outline: 3px solid #9cc7b8; outline-offset: 3px; }
+.hero .aiep.works { background: #fff; color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent) inset, 0 6px 18px rgba(29, 92, 72, .14); }
+.hero .aiep.works:hover { background: #eef6f2; box-shadow: 0 0 0 1.5px var(--accent) inset, 0 10px 24px rgba(29, 92, 72, .2); }
 .aiep-sub { font-size: 13px; opacity: .85; }
 .aiep-main { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
 .fold .pad label.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 14px; font-weight: 400; cursor: pointer; }
@@ -555,7 +558,8 @@ section.hero { position: relative; }
 .tag.hot { background: #1f5c4a; color: #fff; }
 .room.moving { border-style: dashed; min-height: 0; }
 .room.moving .foot { margin-top: 10px; flex-wrap: wrap; }
-@media (max-width: 640px) { .hero .aiep { position: static; display: flex; margin-top: 18px; text-align: center; align-items: center; } }
+@media (max-width: 860px) { .hero .hero-go { position: static; margin-top: 18px; } }
+@media (max-width: 640px) { .hero .hero-go { flex-direction: column; } .hero .aiep { display: flex; text-align: center; align-items: center; } }
 
 /* ── 프로세스 저널 (journal.js) */
 .jn-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 0 0 22px; }
