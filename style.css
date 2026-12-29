@@ -863,8 +863,17 @@ dialog.jn-view .un-player { width: 100%; aspect-ratio: 16 / 9; border: 0; border
 .bd-stbtn { border: 1px solid var(--line); background: var(--card); font: inherit; cursor: pointer; justify-content: space-between; }
 .bd-stbtn.on { border-color: var(--accent); background: var(--accent-soft); }
 .bd-go { justify-content: space-between; margin-top: 14px; }
-.bd-row { align-items: center; gap: 12px; }
-.bd-row > div:nth-child(2) { flex: 1; }
+.bd-row { display: flex; align-items: center; gap: 16px; padding: 16px 4px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.bd-h + .bd-row { border-top: 0; }
+.bd-row > div:nth-child(2) { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.bd-row > div:nth-child(2) > b { font-weight: 600; font-size: 15.5px; }
+.bd-row > div:nth-child(2) .pill { align-self: flex-start; }
+.bd-row > div:nth-child(2) > span { display: block; font-size: var(--t-small); color: var(--text); line-height: 1.5; }
+.bd-row > div:nth-child(2) > span.muted { color: var(--sub); }
+.bd-row .bd-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bd-row .bd-tags b { font-weight: 600; font-size: 15.5px; margin-right: 4px; }
+.bd-row .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.bd-h { padding-top: 6px; }
 .bd-off { opacity: .6; }
 .bd-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 @media (max-width: 720px) { .bd-form-grid { grid-template-columns: 1fr; } .bd-detail { flex-direction: column; align-items: center; text-align: center; } }

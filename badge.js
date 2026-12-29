@@ -152,7 +152,7 @@ export async function mountBadge(root, me) {
   function manage() {
     const counts = (id) => B.awards.filter((a) => a.badge === id).length;
     const row = (b) => `<div class="item bd-row${b.archived ? ' bd-off' : ''}">${seal(b, 'got', 48)}
-      <div><b>${esc(b.name)}</b> <span class="pill gray">${KIND[b.kind]}${b.subject ? ' · ' + esc(b.subject) : ''}</span>${b.secret ? ' <span class="pill gray">숨김</span>' : ''}${b.archived ? ' <span class="pill st-수정">그만 줌</span>' : ''}
+      <div><div class="bd-tags"><b>${esc(b.name)}</b><span class="pill gray">${KIND[b.kind]}${b.subject ? ' · ' + esc(b.subject) : ''}</span>${b.secret ? '<span class="pill gray">숨김</span>' : ''}${b.archived ? '<span class="pill st-수정">그만 줌</span>' : ''}</div>
         <span>${esc(b.about || '획득 조건을 적지 않았어요')}</span><span class="muted">만든 사람: ${esc(b.creator || '-')}${b.canEdit ? ` · 준 학생 ${counts(b.id)}명` : ''}</span></div>
       <div class="acts">${b.canEdit ? `<button class="btn small ghost" data-act="edit" data-id="${b.id}">고치기</button>
         <button class="btn small ghost" data-act="archive" data-id="${b.id}">${b.archived ? '다시 주기' : '그만 주기'}</button>
