@@ -1,4 +1,4 @@
-// 개인정보 처리 안내 (#/privacy). 누구나(로그인 없이도) 읽는다.
+// 개인정보 처리방침 (#/privacy). 누구나(로그인 없이도) 읽는다.
 //   교육부 「학습지원 소프트웨어 필수기준 체크리스트」(에듀집, '26.1.) 9개 항목의 증빙이 되도록 조항(제1조 ~ 제13조)으로 나눈다.
 //   체크리스트 표(CHECK)의 "증빙" 칸은 아래 조항 번호를 가리킨다. 조항을 바꾸면 CHECK 도 같이 고친다.
 //   학교가 정할 칸(학교 이름 · 책임자 · 담당자 · 연락처 · 시행일 · 추가 안내)만 총 관리자가 화면에서 적는다 (db/0038_privacy_yearend.sql 의 sr_privacy)
@@ -109,7 +109,7 @@ function checkDoc(v) {
     const n = r[0] ? (span < 0 ? CHECK.length - i : span + 1) : 0;
     return `<tr>${r[0] ? `<td rowspan="${n}" style="${td};text-align:center">${esc(r[0])}</td>` : ''}<td style="${td}">${esc(r[1])}</td>`
       + `<td style="${td};text-align:center">■</td><td style="${td};text-align:center">□</td><td style="${td};text-align:center">□</td>`
-      + `<td style="${td};text-align:center;font-size:9pt">(개인정보 처리 안내<br>${esc(r[2])})</td></tr>`;
+      + `<td style="${td};text-align:center;font-size:9pt">(개인정보 처리방침<br>${esc(r[2])})</td></tr>`;
   }).join('');
   return `<html><head><meta charset="utf-8"><title>학습지원 소프트웨어 필수기준 체크리스트</title></head>
 <body style="font-family:'맑은 고딕',sans-serif">
@@ -127,7 +127,7 @@ ${v.since ? '' : '<p style="color:#a00;font-size:9pt">※ 학교 검토 전 초�
 <tr><td style="${th};width:6%">충족</td><td style="${th};width:6%">미충족</td><td style="${th};width:6%">해당<br>없음</td></tr>
 ${rows}
 </table>
-<p style="font-size:9pt">※ 개인정보 처리 안내 확인 방법 : ${esc(pageUrl())}#/privacy</p>
+<p style="font-size:9pt">※ 개인정보 처리방침 확인 방법 : ${esc(pageUrl())}#/privacy</p>
 <h3>□ 작성일 및 문의처</h3>
 <table style="border-collapse:collapse;width:100%">
 <tr><td style="${th};width:20%">작성일</td><td style="${td};text-align:center">${today()}</td></tr>
@@ -159,8 +159,8 @@ export async function mountPrivacy(el) {
     const school = v.school || '우리 학교';
     el.replaceChildren(h('article', { class: 'pv' },
       h('a', { class: 'link', href: '#/' }, '← 첫 화면'),
-      h('h1', {}, '개인정보 처리 안내'),
-      !v.since && h('p', { class: 'pv-draft' }, '이 안내는 학교의 검토를 거치기 전의 초안입니다. 학교가 검토하고 시행일을 정하면 이 표시가 사라집니다.'),
+      h('h1', {}, '개인정보 처리방침'),
+      !v.since && h('p', { class: 'pv-draft' }, '이 처리방침은 학교의 검토를 거치기 전의 초안입니다. 학교가 검토하고 시행일을 정하면 이 표시가 사라집니다.'),
       v.missing && admin && h('p', { class: 'pv-draft' }, '서버에 0038_privacy_yearend.sql 을 아직 실행하지 않아 학교가 정할 칸을 저장할 수 없습니다.'),
       h('p', {}, `${school}는 회현 아고라(학교 홈페이지)에서 선생님 · 학생 · 보호자의 개인정보를 학교 교육과정 운영과 학교 업무에 필요한 만큼만 처리하며, 「개인정보 보호법」 등 관련 법령을 지킵니다.`),
       h('nav', { class: 'pv-toc' }, ['처리 목적', '처리 항목 · 보유 기간', '최소 수집과 자동으로 생기는 정보', '만 14세 미만 학생', '파기', '제3자 제공', '처리 위탁', '국외 이전', '안전성 확보 조치', '열람 · 정정 · 삭제 · 처리정지', '개인정보 보호책임자', '권익 침해 구제', '시행일과 변경']
@@ -201,7 +201,7 @@ export async function mountPrivacy(el) {
       h('h2', { id: 'pv7' }, '제7조 (개인정보 처리 위탁)'),
       h('p', {}, '홈페이지 운영을 위해 아래 업체에 개인정보 처리를 맡깁니다.'),
       table(['구분', '맡는 곳', '맡기는 일'], PLACES),
-      h('p', {}, '위 업체들은 학교의 지시와 각 업체의 서비스 약관 · 데이터 처리 계약에 따라 자료를 저장 · 처리할 뿐, 자기 목적으로 쓰지 않습니다. 맡는 곳이 바뀌면 이 안내를 고쳐 알립니다.'),
+      h('p', {}, '위 업체들은 학교의 지시와 각 업체의 서비스 약관 · 데이터 처리 계약에 따라 자료를 저장 · 처리할 뿐, 자기 목적으로 쓰지 않습니다. 맡는 곳이 바뀌면 이 처리방침을 고쳐 알립니다.'),
       h('p', {}, '학교와 계약한 방과후 강사는 출석 관리에 필요한 그 반 학생의 학번 · 이름만 출석 링크로 보며, 다른 목적으로 쓰지 않습니다.'),
 
       h('h2', { id: 'pv8' }, '제8조 (개인정보의 국외 이전)'),
@@ -232,7 +232,7 @@ export async function mountPrivacy(el) {
       v.extra && h('p', { class: 'pv-extra' }, v.extra),
 
       h('h2', { id: 'pv13' }, '제13조 (시행일과 변경)'),
-      h('p', {}, '이 안내를 바꿀 때는 시행 7일 전부터 이 화면에 알립니다.'),
+      h('p', {}, '이 처리방침을 바꿀 때는 시행 7일 전부터 이 화면에 알립니다.'),
       h('p', { class: 'hint' }, v.since ? `시행일: ${v.since}` : '시행일: 학교 검토 후 정함', v.updated ? ` · 마지막으로 고친 날: ${v.updated}` : ''),
       admin && !v.missing && (editing ? editForm() : h('div', { class: 'acts' }, h('button', { class: 'btn ghost small', onclick: () => { editing = true; draw(); } }, '학교가 정할 칸 고치기 (총 관리자)'))),
 
@@ -243,10 +243,10 @@ export async function mountPrivacy(el) {
   function checkSection() {
     return h('section', { class: 'pv-check' },
       h('h2', {}, '학습지원 소프트웨어 필수기준 체크리스트'),
-      h('p', { class: 'hint pv-noprint' }, '교육부 「학습지원 소프트웨어 선정 기준」의 필수기준 9개 항목과, 각 항목의 근거가 되는 이 안내의 조항입니다. 학교운영위원회 심의 자료로 내려받거나 인쇄할 수 있습니다.'),
+      h('p', { class: 'hint pv-noprint' }, '교육부 「학습지원 소프트웨어 선정 기준」의 필수기준 9개 항목과, 각 항목의 근거가 되는 이 처리방침의 조항입니다. 학교운영위원회 심의 자료로 내려받거나 인쇄할 수 있습니다.'),
       !v.since && h('p', { class: 'pv-draft' }, '학교 검토 전 초안입니다. 개인정보 보호 담당자의 검토를 거친 뒤 심의 자료로 쓰세요.'),
       h('div', { class: 'pv-table' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['선정기준', '세부 내용', '충족', '증빙(이 안내)'].map((t) => h('th', {}, t)))),
+        h('thead', {}, h('tr', {}, ['선정기준', '세부 내용', '충족', '증빙(처리방침)'].map((t) => h('th', {}, t)))),
         h('tbody', {}, CHECK.map((r, i) => {
           const next = CHECK.slice(i + 1).findIndex((x) => x[0]);
           return h('tr', {},

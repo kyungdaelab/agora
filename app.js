@@ -71,7 +71,7 @@ function frame(me, ...body) {
           h('button', { class: 'btn ghost small', onclick: (e) => run(e.target, () => api.signOut()) }, '로그아웃')),
         !signedIn && me.right),
       ...body,
-      h('footer', { class: 'site-foot' }, h('a', { href: '#/privacy' }, '개인정보 처리 안내'))),
+      h('footer', { class: 'site-foot' }, h('a', { href: '#/privacy' }, '개인정보 처리방침'))),
   ];
 }
 
@@ -491,7 +491,7 @@ async function adminView(me) {
   } else {
     body = [
       accountsPanel(), logsPanel(), consentPanel(),
-      h('p', { class: 'hint adm-note' }, '개인정보 처리 안내 화면(책임자 · 연락처 · 시행일)은 ', h('a', { href: '#/privacy' }, '개인정보 처리 안내'), ' 화면 아래의 [학교가 정할 칸 고치기]에서 고칩니다.'),
+      h('p', { class: 'hint adm-note' }, '개인정보 처리방침 화면(책임자 · 연락처 · 시행일)은 ', h('a', { href: '#/privacy' }, '개인정보 처리방침'), ' 화면 아래의 [학교가 정할 칸 고치기]에서 고칩니다.'),
     ];
   }
   return frame(me,
@@ -611,7 +611,7 @@ async function draw() {
   // 가정통신문 · 동의서 하나로 바로 가는 주소(#/letter/문서 id): 단톡방에 올린 링크. 로그인한 뒤 그 문서가 바로 열린다
   const letter = /^#\/letter\/([\w-]{6,40})\/?$/.exec(location.hash);
   if (letter) { sessionStorage.setItem('sg_tab', 'letters'); sessionStorage.setItem('lt_jump', letter[1]); location.hash = '#/room/grades'; return; }
-  // 개인정보 처리 안내(#/privacy): 누구나 로그인 없이 읽는다
+  // 개인정보 처리방침(#/privacy): 누구나 로그인 없이 읽는다
   if (location.hash === '#/privacy' && !sessionStorage.getItem('gr_kiosk')) {
     app.replaceChildren(...frame({ kind: 'none' }, h('div', { class: 'dy', id: 'room' })).filter(Boolean));
     return mountPrivacy(document.getElementById('room'));
