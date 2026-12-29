@@ -1,10 +1,12 @@
 // 첫 화면의 "새 소식" — 로그인하면 새로 올라온 알림과 서명할 성적확인서를 맨 위에 알려 준다
 //   · 학생 알림판: 올라온 지 7일이 안 된 알림 (내가 올린 것은 빼고)
 //   · 확인 · 서명: 아직 서명하지 않은 성적확인서 (학생만), 아직 내지 않은 가정통신문 · 동의서
+//   · 칭찬 뱃지: 14일 안에 받은 뱃지 (학생만. 보관함을 열면 확인한 것으로 친다)
 //   누르면 그 방으로 가고 그 소식은 사라진다. "확인한 소식"은 이 기기(브라우저)에만 적어 둔다 — 서버에는 아무것도 남기지 않는다
 import { nb, today } from './notice-api.js';
 import { gr } from './grades-api.js';
 import { lt } from './letters-api.js';
+import { bd } from './badge-api.js';
 
 const DAYS = 7;
 const key = (me) => 'sr_seen:' + (me.email ?? '');
@@ -18,6 +20,8 @@ export async function newsFor(me) {
   if (me.kind === 'student') {
     const g = await gr.boot(me).catch(() => null);
     for (const r of g?.mine ?? []) if (!r.sign) out.push({ id: 'g:' + r.id, room: 'grades', tab: 'grades', icon: '✍️', label: '성적 확인', title: r.report.title, sub: '확인하고 서명해 주세요' });
+    const b = await bd.boot(me).catch(() => null);
+    for (const a of b?.mine ?? []) if (Date.now() - new Date(a.at) < 14 * 864e5) out.push({ id: 'b:' + a.id, room: 'badge', icon: '🏅', label: '칭찬 뱃지', title: (b.badges.find((x) => x.id === a.badge)?.name ?? '새 뱃지') + ' 뱃지를 받았어요', sub: a.giver + ' 선생님' + (a.note ? ' · ' + a.note : '') });
   }
   const l = await lt.boot(me).catch(() => null);
   for (const d of l?.todo ?? []) if (!d.done) out.push({ id: 'l:' + d.id, room: 'grades', tab: 'letters', icon: '📄', label: '가정통신문 · 동의서', title: d.title, sub: d.due ? `${d.due} 까지 내 주세요` : '읽고 서명해 주세요' });
