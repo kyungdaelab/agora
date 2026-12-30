@@ -15,6 +15,7 @@ export const AREAS = [
   ['jn', '프로세스 저널', '권', '글'],
   ['as', '자율동아리 출석', '반', '명'],
   ['dy', '다이나미스(SA)', '계획', '성찰'],
+  ['at', '회현 아틀라스 성적 · 프로젝트', '명', '칸'],   // db/0043_yearend_atlas.sql
 ];
 const label = (k) => AREAS.find((a) => a[0] === k)?.[1] ?? k;
 const PAGE = 10, MAX_FILES = 300 * 1024 * 1024;
@@ -51,6 +52,9 @@ const DEMO_ROWS = {
   jn: (y) => [{ subject: '미술', title: '훌륭한 실패', by_name: '홍길동', entries: [{ code: '3101', name: '김하늘', day: `${y}-05-01`, items: [{ label: '오늘 한 일', text: '스케치' }], feedback: '좋아요', files: [] }] }],
   as: () => [{ name: '축구', teacher: '김강사', students: [{ code: '3101', name: '김하늘' }], sessions: [{ day: '2025-04-01', topic: '기초', marks: { 3101: 3 } }] }],
   dy: (y) => [{ code: '3101', name: '김하늘', status: '승인', submitted_at: `${y}-04-10`, menu: { subject: '사회', unit: '환경' }, refl: { final: true } }],
+  at: (y) => [{ email: 's3101@example.com', code: '3101', name: '김하늘', finals: [['A', 6], ['B', 5], ['C', 6], ['D', 5]].map(([c, l]) => ({ subject: '예술 / 미술', criterion: c, level: l })),
+    comments: [{ subject: '예술 / 미술', comment: '재료 실험을 꾸준히 기록함' }, { subject: '', comment: '한 해 동안 성실함' }],
+    scores: [{ subject: '예술 / 미술', unit: '재료가 말을 걸 때', task: '추상 조형물', date: `${y}-04-12`, criterion: 'A', score: 6, note: '' }], projects: [] }],
 };
 const yes = {
   status: async () => {
@@ -107,6 +111,26 @@ async function sheetsOf(k, list, out, dir) {
   } else if (k === 'dy') {
     rows.push(['학번', '이름', '활동', '상태', '제출일', '성찰 제출', '최종 확인']);
     for (const p of list) rows.push([p.code ?? '', p.name ?? '', [p.menu?.subject, p.menu?.unit].filter(Boolean).join(' · '), p.status ?? '', day(p.submitted_at), p.refl ? '함' : '', p.refl?.final ? '확인' : '']);
+  } else if (k === 'at') {
+    // 회현 아틀라스: 과목별 최종 단계 · 등급 · 의견 (한 줄에 한 과목), 총괄평가 점수와 공동체 프로젝트는 따로
+    const BOUNDS = [[1, 5, 1], [6, 9, 2], [10, 14, 3], [15, 18, 4], [19, 23, 5], [24, 27, 6], [28, 32, 7]];
+    const grade = (lv) => { const v = ['A', 'B', 'C', 'D'].map((c) => lv[c]).filter((x) => x != null); if (v.length < 4) return ''; const s = v.reduce((a, b) => a + b, 0); return String((BOUNDS.find(([lo, hi]) => s >= lo && s <= hi) || [0, 0, ''])[2]); };
+    rows.push(['학번', '이름', '과목', 'A', 'B', 'C', 'D', '합계', 'MYP 등급', '과목 의견', '담임 의견']);
+    const sc = [['학번', '이름', '과목', '단원', '총괄평가 과제', '날짜', '기준', '점수', '메모']], pj = [['학번', '이름', '프로젝트', '지도교사', '마감', '진행 상태', '할 일', '메모']];
+    for (const s of list) {
+      const home = (s.comments ?? []).find((c) => !c.subject)?.comment ?? '';
+      const subjects = [...new Set([...(s.finals ?? []).map((f) => f.subject), ...(s.comments ?? []).filter((c) => c.subject).map((c) => c.subject)])];
+      if (!subjects.length) rows.push([s.code, s.name, '', '', '', '', '', '', '', '', home]);
+      for (const sub of subjects) {
+        const lv = Object.fromEntries((s.finals ?? []).filter((f) => f.subject === sub).map((f) => [f.criterion, f.level]));
+        const sum = ['A', 'B', 'C', 'D'].reduce((n, c) => n + (lv[c] ?? 0), 0);
+        rows.push([s.code, s.name, sub, ...['A', 'B', 'C', 'D'].map((c) => String(lv[c] ?? '')), String(sum || ''), grade(lv), (s.comments ?? []).find((c) => c.subject === sub)?.comment ?? '', home]);
+      }
+      for (const x of s.scores ?? []) sc.push([s.code, s.name, x.subject, x.unit, x.task, day(x.date), x.criterion, String(x.score), x.note ?? '']);
+      for (const p of s.projects ?? []) pj.push([s.code, s.name, p.title ?? '', p.supervisor ?? '', day(p.due), p.status ?? '', (p.todos ?? []).map((d) => (d.done ? '[완료] ' : '[ ] ') + d.text).join('\n'), p.notes ?? '']);
+    }
+    out[`${dir}/총괄평가_점수.xlsx`] = new Uint8Array(await (await makeXlsx(sc, sc[0].map(() => 16))).arrayBuffer());
+    if (pj.length > 1) out[`${dir}/공동체_프로젝트.xlsx`] = new Uint8Array(await (await makeXlsx(pj, pj[0].map(() => 16))).arrayBuffer());
   }
   out[`${dir}/${safe(label(k))}.xlsx`] = new Uint8Array(await (await makeXlsx(rows, rows[0].map(() => 16))).arrayBuffer());
   out[`${dir}/원본_서버기록_${k}.json`] = JSON.stringify(list, null, 1);
@@ -157,6 +181,7 @@ async function collect(year, areas, withFiles, say) {
     ...(failed.length ? ['', `■ 받지 못한 첨부 파일 ${failed.length}개`, ...failed.map((x) => '  ' + x)] : []),
     '',
     '■ 프로세스 저널의 사진 · 영상은 담당 선생님의 구글 드라이브에 그대로 있습니다(이 파일에는 이름만 들어 있습니다).',
+    '■ 회현 아틀라스는 학생 기록(점수 · 최종 단계 · 의견 · 공동체 프로젝트)만 담았습니다. 단원 · 과제 · TSC 같은 수업 설계 자료는 아틀라스에 그대로 남습니다.',
   ].join('\r\n');
   return { out, counts, failed: failed.length };
 }
