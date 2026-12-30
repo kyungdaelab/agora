@@ -335,3 +335,7 @@ h3.mini { font-size: 13.5px; color: var(--sub); margin: 12px 0 6px; }
 /* 학기 표시 */
 .sem-badge { display: inline-block; margin-left: 10px; padding: 2px 12px; border-radius: 999px; background: var(--ai-soft); color: var(--ai); font-size: 15px; font-weight: 700; vertical-align: middle; }
 .sem-pick { font-weight: 700; }
+/* TSC 세부 항목 머리 (빼기 · 더한 평가 요소 이름) */
+.strand-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.strand-head input { min-height: 34px; font-size: 14px; flex: 1; min-width: 140px; font-weight: 600; }
+.strand-head .link { padding: 0; margin-left: auto; }

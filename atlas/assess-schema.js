@@ -80,3 +80,19 @@ export const taskSem = (t) => Number(t?.semester) || semOfDate(t?.start) || 0;
 // 화면마다 같은 학기를 기억한다 (처음에는 오늘 날짜의 학기)
 export const curSem = (allowAll = true) => { const v = sessionStorage.getItem('at_sem'); const n = v == null ? semOfDate(ymd(new Date())) : Number(v); return !allowAll && n === 0 ? 0 : n; };
 export const setSem = (v) => sessionStorage.setItem('at_sem', String(v));
+// ── 과제별 TSC 세부 항목 ── IB 항목(i, ii …) 중 이 과제에서 뺄 것과 선생님이 더한 항목(iii, iv …)
+//   저장 모양: tsc[기준] = { i: { '1-2': '…' }, …, _hidden: ['i'], _custom: [{ key: 'iii', label: '재료 실험 기록' }] }  ('_' 로 시작하면 설정)
+const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+export function taskStrands(subject, grade, c, tscC = {}, { withHidden = false } = {}) {
+  const hidden = tscC?._hidden || [];
+  const ib = strandsFor(subject, grade, c).map((s) => ({ ...s, custom: false, hidden: hidden.includes(s.strand), label: '' }));
+  const cu = (tscC?._custom || []).map((x) => ({ strand: x.key, bands: {}, custom: true, hidden: false, label: x.label || '' }));
+  const all = [...ib, ...cu];
+  return withHidden ? all : all.filter((s) => !s.hidden);
+}
+export function nextStrandKey(subject, grade, c, tscC = {}) {
+  const used = new Set(taskStrands(subject, grade, c, tscC, { withHidden: true }).map((s) => s.strand));
+  return ROMAN.find((r) => !used.has(r)) || 'x' + used.size;
+}
+// 세부 항목의 이름 (예: "B-iii 재료 실험 기록")
+export const strandName = (c, s) => `${c}-${s.strand}${s.label ? ' ' + s.label : ''}`;

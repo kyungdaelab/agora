@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { assess } from './assess-api.js';
 import { SCHOOL } from './school.js';
 import { normalize } from './planner-schema.js';
-import { CRITERIA, BANDS, criterionTitle, strandsFor, levelTone } from './assess-schema.js';
+import { CRITERIA, BANDS, criterionTitle, taskStrands, strandName, levelTone } from './assess-schema.js';
 import { ASSESS_TABS } from './tasks.js';
 import { aiAssist, unitContext } from './ai-assist.js';
 
@@ -46,8 +46,8 @@ export async function mountStd(root, id, me) {
 
   function tscOf() {
     const t = task(); if (!t) return '';
-    const strands = strandsFor(t.subject, t.unitGrade, s.criterion);
-    return strands.map((st) => BANDS.map((b) => `${s.criterion}-${st.strand} ${b}: ${t.tsc?.[s.criterion]?.[st.strand]?.[b] || st.bands[b] || ''}`).join('\n')).join('\n');
+    const strands = taskStrands(t.subject, t.unitGrade, s.criterion, t.tsc?.[s.criterion]);
+    return strands.map((st) => BANDS.map((b) => `${strandName(s.criterion, st)} ${b}: ${t.tsc?.[s.criterion]?.[st.strand]?.[b] || st.bands[b] || ''}`).join('\n')).join('\n');
   }
   async function aiQuestions() {
     const t = task(); const unit = t ? normalize(await api.unit(t.unitId).catch(() => ({}))) : null;

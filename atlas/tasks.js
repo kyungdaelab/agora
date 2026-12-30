@@ -10,7 +10,7 @@ import { api } from './api.js';
 import { assess } from './assess-api.js';
 import { SCHOOL } from './school.js';
 import { normalize } from './planner-schema.js';
-import { semOfDate, semLabel, taskSem, CRITERIA, BANDS, BRIEF, CUSTOM_START, gradeNum, gradeLabel, criterionTitle, strandsFor, fmtDay } from './assess-schema.js';
+import { semOfDate, semLabel, taskSem, CRITERIA, BANDS, BRIEF, CUSTOM_START, gradeNum, gradeLabel, criterionTitle, taskStrands, nextStrandKey, strandName, fmtDay } from './assess-schema.js';
 import { aiAssist, unitContext } from './ai-assist.js';
 
 export const ASSESS_TABS = [['#/tasks', '평가 과제'], ['#/scores', '점수 입력'], ['#/std', '내부 표준화']];
@@ -165,38 +165,56 @@ export async function mountTask(root, id, me) {
     if (t.brief.format === 'custom') return (t.brief.sections || []).map((s, i) => ({ key: 'sec' + i, i, label: s.title || '', text: s.text || '', ai: `'${s.title || '항목'}' 에 들어갈 과제 설명 (학생에게 나눠 주는 글, 2~5문장 또는 목록)` }));
     return BRIEF.map((b) => ({ key: b.key, label: b.label, text: t.brief[b.key] || '', ai: b.ai, wide: ['overview', 'situation', 'procedure', 'notes'].includes(b.key) }));
   }
-  // ── TSC ──
+  // ── TSC ── IB 세부 항목(i, ii …)을 이 과제에서 빼거나, 선생님이 평가 요소(iii, iv …)를 더할 수 있다
   function tsc() {
     if (!t.criteria.length) return h('p', { class: 'note' }, '기본 정보에서 평가 기준을 먼저 고르세요.');
     const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, 400) + 'px'; };
+    const showIb = sessionStorage.getItem('at_ibdesc') !== 'off';
     return h('div', {},
-      h('p', { class: 'muted small' }, 'IB 단계 기술어(회색)를 이 과제에 맞는 말로 바꿔 적습니다. 학생이 무엇을 해야 그 단계인지 알 수 있게 씁니다.'),
+      h('div', { class: 'fmt-row' },
+        h('p', { class: 'muted small', style: 'flex:1' }, 'IB 단계 기술어(회색)를 이 과제에 맞는 말로 바꿔 적습니다. 이 과제에서 평가하지 않는 세부 항목은 [빼기], 더 보고 싶은 평가 요소는 [+ 평가 요소 더하기]로 늘립니다.'),
+        h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: showIb, onchange: (e) => { sessionStorage.setItem('at_ibdesc', e.target.checked ? 'on' : 'off'); draw(); } }), 'IB 기술어 보기')),
       aiBox,
       t.criteria.map((c) => {
-        const strands = strandsFor(subject(), gradeL(), c);
         t.tsc[c] = t.tsc[c] || {};
+        const C = t.tsc[c];
+        const all = taskStrands(subject(), gradeL(), c, C, { withHidden: true });
+        const strands = all.filter((s) => !s.hidden), hiddenIb = all.filter((s) => s.hidden);
+        const setHidden = (s, hide) => { const set = new Set(C._hidden || []); if (hide) set.add(s.strand); else set.delete(s.strand); C._hidden = [...set]; touch(); draw(); };
+        const addCustom = () => { const key = nextStrandKey(subject(), gradeL(), c, C); C._custom = [...(C._custom || []), { key, label: '' }]; touch(); draw(); };
+        const removeCustom = (s) => { if (!sure(`${c}-${s.strand} 평가 요소와 적은 내용을 지울까요?`)) return; C._custom = (C._custom || []).filter((x) => x.key !== s.strand); delete C[s.strand]; touch(); draw(); };
+        const head = (s) => h('th', {}, h('div', { class: 'strand-head' },
+          h('b', {}, `${c}-${s.strand}`),
+          s.custom ? h('input', { type: 'text', value: s.label, disabled: ro, placeholder: '평가 요소 이름 (예: 재료 실험 기록)', 'aria-label': `${c}-${s.strand} 평가 요소 이름`,
+            oninput: (e) => { const x = (C._custom || []).find((k) => k.key === s.strand); if (x) { x.label = e.target.value; touch(); } } }) : h('span', { class: 'tiny muted' }, 'IB'),
+          !ro && (s.custom ? h('button', { type: 'button', class: 'link danger', onclick: () => removeCustom(s) }, '지우기')
+            : h('button', { type: 'button', class: 'link', title: '이 과제에서는 이 세부 항목을 평가하지 않음', onclick: () => setHidden(s, true) }, '빼기'))));
         return h('section', { class: 'card tsc' },
           h('div', { class: 'ai-head' }, h('h2', {}, `기준 ${c}: ${criterionTitle(subject(), gradeL(), c)}`),
-            !ro && strands.length > 0 && h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
-              const fields = strands.flatMap((s) => BANDS.map((b) => ({ key: `tsc_${c}_${s.strand}_${b.replace('-', '')}`, label: `${c}-${s.strand} ${b}단계`,
-                hint: `이 과제에 맞춘 기준 ${c}-${s.strand} 의 ${b}단계 TSC 한두 문장. IB 기술어: ${s.bands[b] || ''}`, current: (t.tsc[c][s.strand] || {})[b] || '' })));
-              aiBox = aiAssist({ title: `AI 로 기준 ${c} TSC 채우기`, unit: { title: unit?.title, subject: subject(), grade: gradeL() }, context: taskContext() + '\n' + briefText(), fields,
-                onApply: (v) => { for (const [k, val] of Object.entries(v)) { const [, cc, st, bb] = k.split('_'); const band = bb.slice(0, 1) + '-' + bb.slice(1); t.tsc[cc][st] = { ...(t.tsc[cc][st] || {}), [band]: val }; } touch(); aiBox = null; draw(); },
-                onClose: () => { aiBox = null; draw(); } });
-              draw(); scrollTo(0, 0); } }, `✦ AI 로 기준 ${c} 채우기`)),
+            h('div', { class: 'row', style: 'margin:0' },
+              !ro && h('button', { type: 'button', class: 'btn ghost small', onclick: addCustom }, `+ 평가 요소 더하기 (${c}-${nextStrandKey(subject(), gradeL(), c, C)})`),
+              !ro && strands.length > 0 && h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
+                const fields = strands.flatMap((s) => BANDS.map((b) => ({ key: `tsc_${c}_${s.strand}_${b.replace('-', '')}`, label: `${strandName(c, s)} ${b}단계`,
+                  hint: s.custom ? `이 과제에서 선생님이 더한 평가 요소 '${s.label || c + '-' + s.strand}' 의 ${b}단계 TSC 한두 문장 (기준 ${c} ${criterionTitle(subject(), gradeL(), c)} 안에서, 단계마다 수준 차이가 분명하게)`
+                    : `이 과제에 맞춘 기준 ${c}-${s.strand} 의 ${b}단계 TSC 한두 문장. IB 기술어: ${s.bands[b] || ''}`, current: (C[s.strand] || {})[b] || '' })));
+                aiBox = aiAssist({ title: `AI 로 기준 ${c} TSC 채우기`, unit: { title: unit?.title, subject: subject(), grade: gradeL() }, context: taskContext() + '\n' + briefText(), fields,
+                  onApply: (v) => { for (const [k, val] of Object.entries(v)) { const [, cc, st, bb] = k.split('_'); const band = bb.slice(0, 1) + '-' + bb.slice(1); t.tsc[cc][st] = { ...(t.tsc[cc][st] || {}), [band]: val }; } touch(); aiBox = null; draw(); },
+                  onClose: () => { aiBox = null; draw(); } });
+                draw(); scrollTo(0, 0); } }, `✦ AI 로 기준 ${c} 채우기`))),
+          hiddenIb.length > 0 && h('p', { class: 'small muted', style: 'margin-bottom:8px' }, '이 과제에서 뺀 IB 항목: ',
+            hiddenIb.map((s) => h('span', { class: 'tag gray', style: 'margin-right:6px' }, `${c}-${s.strand} `, !ro && h('button', { type: 'button', class: 'link', style: 'padding:0', onclick: () => setHidden(s, false) }, '다시 넣기')))),
           strands.length ? h('div', { class: 'tsc-wrap' }, h('table', { class: 'tsc-table' },
-            h('thead', {}, h('tr', {}, h('th', {}, '단계'), strands.map((s) => h('th', {}, `${c}-${s.strand}`)))),
+            h('thead', {}, h('tr', {}, h('th', {}, '단계'), strands.map(head))),
             h('tbody', {}, ['0', ...BANDS].reverse().map((b) => h('tr', {}, h('th', {}, b),
               strands.map((s) => {
                 if (b === '0') return h('td', { class: 'muted small' }, '아래 기술 중 어느 것에도 이르지 못함');
-                const ta = h('textarea', { value: (t.tsc[c][s.strand] || {})[b] || '', disabled: ro, 'aria-label': `기준 ${c}-${s.strand} ${b}단계 TSC`,
-                  oninput: (e) => { grow(e.target); t.tsc[c][s.strand] = { ...(t.tsc[c][s.strand] || {}), [b]: e.target.value }; touch(); } });
+                const ta = h('textarea', { value: (C[s.strand] || {})[b] || '', disabled: ro, 'aria-label': `${strandName(c, s)} ${b}단계 TSC`, placeholder: s.custom ? `${b}단계에서 학생이 보여 주는 것` : '',
+                  oninput: (e) => { grow(e.target); C[s.strand] = { ...(C[s.strand] || {}), [b]: e.target.value }; touch(); } });
                 requestAnimationFrame(() => grow(ta));
-                return h('td', {}, h('p', { class: 'ib-desc' }, s.bands[b] || ''), ta);
-              })))))) : h('p', { class: 'muted small' }, '이 과목 · 학년의 IB 단계 기술어가 없습니다.'));
+                return h('td', {}, showIb && !s.custom && h('p', { class: 'ib-desc' }, s.bands[b] || ''), ta);
+              })))))) : h('p', { class: 'muted small' }, '평가할 세부 항목이 없습니다. [+ 평가 요소 더하기] 또는 뺀 항목을 [다시 넣기] 하세요.'));
       }));
   }
-
   // ── 인쇄 미리보기 ──
   function sheet() {
     return h('div', {},
@@ -208,9 +226,9 @@ export async function mountTask(root, id, me) {
         unit?.soi && h('p', { class: 'soi' }, h('b', {}, '탐구 진술 '), unit.soi),
         briefItems().filter((it) => it.text).map((it) => h('section', {}, h('h3', {}, it.label), h('p', { class: 'pre' }, it.text))),
         t.criteria.map((c) => {
-          const strands = strandsFor(subject(), gradeL(), c).filter((s) => Object.values(t.tsc?.[c]?.[s.strand] || {}).some((v) => v));
+          const strands = taskStrands(subject(), gradeL(), c, t.tsc?.[c]).filter((s) => Object.values(t.tsc?.[c]?.[s.strand] || {}).some((v) => v));
           return strands.length > 0 && h('section', {}, h('h3', {}, `기준 ${c}: ${criterionTitle(subject(), gradeL(), c)} — 과제별 평가 기준(TSC)`),
-            h('table', { class: 'tsc-table print' }, h('thead', {}, h('tr', {}, h('th', {}, '단계'), strands.map((s) => h('th', {}, `${c}-${s.strand}`)))),
+            h('table', { class: 'tsc-table print' }, h('thead', {}, h('tr', {}, h('th', {}, '단계'), strands.map((s) => h('th', {}, strandName(c, s))))),
               h('tbody', {}, [...BANDS].reverse().map((b) => h('tr', {}, h('th', {}, b), strands.map((s) => h('td', {}, t.tsc[c][s.strand]?.[b] || '')))))));
         })));
   }

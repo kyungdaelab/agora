@@ -8,7 +8,7 @@ import { api } from './api.js';
 import { assess } from './assess-api.js';
 import { SCHOOL, subjectGroup, globalContexts, atlCategories, relatedFor } from './school.js';
 import { FIELDS, normalize, filled } from './planner-schema.js';
-import { CRITERIA, BANDS, BRIEF, criterionTitle, strandsFor, gradeNum, fmtDay } from './assess-schema.js';
+import { CRITERIA, BANDS, BRIEF, criterionTitle, taskStrands, strandName, gradeNum, fmtDay } from './assess-schema.js';
 import { aiAssist } from './ai-assist.js';
 
 export const CURR_TABS = [['#/overview', '교육과정 개요'], ['#/analytics', '교육과정 분석'], ['#/unit-mgmt', '단원 관리'], ['#/archive', '교육과정 자료집']];
@@ -208,8 +208,8 @@ export async function mountArchive(root) {
         const b = t.brief || {}, items = b.format === 'custom' ? (b.sections || []).map((s) => [s.title, s.text]) : BRIEF.map((x) => [x.label, b[x.key]]);
         return h('section', {}, h('h3', {}, `총괄평가: ${t.title}`), h('p', { class: 'muted small' }, `${t.start ? fmtDay(t.start) + ' ~ ' + fmtDay(t.end) + ' · ' : ''}기준 ${t.criteria.join(', ')}`),
           items.filter(([, x]) => x).map(([k, x]) => h('p', { class: 'pre small' }, h('b', {}, k + ' '), x)),
-          t.criteria.map((c) => { const st = strandsFor(u.subject, u.grade, c).filter((s) => Object.values(t.tsc?.[c]?.[s.strand] || {}).some(Boolean));
-            return st.length > 0 && h('table', { class: 'tsc-table print', style: 'margin-top:8px' }, h('thead', {}, h('tr', {}, h('th', {}, `기준 ${c}`), st.map((s) => h('th', {}, `${c}-${s.strand}`)))),
+          t.criteria.map((c) => { const st = taskStrands(u.subject, u.grade, c, t.tsc?.[c]).filter((s) => Object.values(t.tsc?.[c]?.[s.strand] || {}).some(Boolean));
+            return st.length > 0 && h('table', { class: 'tsc-table print', style: 'margin-top:8px' }, h('thead', {}, h('tr', {}, h('th', {}, `기준 ${c}`), st.map((s) => h('th', {}, strandName(c, s))))),
               h('tbody', {}, [...BANDS].reverse().map((bd) => h('tr', {}, h('th', {}, bd), st.map((s) => h('td', {}, t.tsc[c][s.strand]?.[bd] || ''))))));
           }));
       }));
