@@ -13,7 +13,7 @@ const year = () => Number(sessionStorage.getItem('at_year') || SCHOOL.currentYea
 export async function mountScores(root) {
   const q = hashQuery(), y = year();
   const [tasks, classes] = await Promise.all([assess.tasks(y), assess.classes()]);
-  const mine = tasks.filter((t) => t.canScore);
+  const mine = tasks.filter((t) => t.canScore && t.kind === '총괄평가');
   const task = mine.find((t) => t.id === q.task) || mine[0];
   const cls = task ? classes.filter((c) => task.grades.includes(Number(c.grade))).sort((a, b) => a.grade - b.grade || String(a.cls).localeCompare(String(b.cls), 'ko', { numeric: true })) : [];
   const pick = cls.find((c) => String(c.grade) === q.g && String(c.cls) === q.c) || cls[0];
@@ -56,7 +56,7 @@ export async function mountScores(root) {
         task && h('p', { class: 'muted small' }, `${task.subject} · ${task.unitTitle} · ${task.kind}${task.start ? ` · ${fmtDay(task.start)} ~ ${fmtDay(task.end)}` : ''}`)),
         task && h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost small', onclick: csv }, 'CSV 내려받기'), h('button', { type: 'button', class: 'btn ghost small', onclick: () => print() }, '평가표 인쇄'),
           h('button', { type: 'button', class: 'btn small', onclick: (e) => saveAll(e.currentTarget) }, `저장${changed.size ? ` (${changed.size})` : ''}`), h('span', { class: 'saved-msg', role: 'status' }))),
-      !task ? h('p', { class: 'note' }, '내가 만들었거나 함께 입력하도록 공유받은 평가 과제가 없습니다. ', h('a', { href: '#/tasks' }, '평가 과제 만들기'))
+      !task ? h('p', { class: 'note' }, '내가 만들었거나 함께 입력하도록 공유받은 총괄평가 과제가 없습니다. ', h('a', { href: '#/tasks' }, '평가 과제 만들기'))
       : h('div', {},
         h('div', { class: 'filters no-print', style: 'grid-template-columns: 2fr 1fr' },
           h('select', { 'aria-label': '평가 과제', onchange: (e) => { if (changed.size && !sure('저장하지 않은 점수가 있습니다. 그래도 다른 과제로 갈까요?')) { e.target.value = task.id; return; } go({ task: e.target.value, g: '', c: '' }); } },

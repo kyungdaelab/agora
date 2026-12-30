@@ -272,3 +272,10 @@ dialog.ask::backdrop { background: rgba(20,20,18,.4); }
 .key-box h3 { font-size: 15px; margin-bottom: 4px; }
 .key-box summary { cursor: pointer; }
 .key-box input { margin-top: 8px; }
+/* 과제 설명서 형식 고르기 */
+.fmt-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.seg button { border: 0; background: none; padding: 8px 14px; font-size: 14px; color: var(--sub); }
+.seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+.sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sec-head input { font-weight: 700; min-height: 38px; }

@@ -14,7 +14,7 @@ const colorOf = (subject) => COLORS[[...new Set(SCHOOL.subjects.map(subjectGroup
 
 export async function mountHome(root, me) {
   const y = Number(sessionStorage.getItem('at_year') || SCHOOL.currentYear);
-  const all = (await assess.tasks(y)).filter((t) => t.start);
+  const all = (await assess.tasks(y)).filter((t) => t.start && t.kind === '총괄평가');   // 달력에는 총괄평가만
   const today = ymd(new Date());
   if (!st.month) st.month = today.slice(0, 7);
 

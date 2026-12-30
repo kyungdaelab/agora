@@ -1,5 +1,7 @@
 // 평가 과제 화면
-//   #/tasks            단원별 평가 과제 목록 (내 단원 · 공유받은 과제 · 학교 공개 과제)
+//   #/tasks            단원별 총괄평가 과제 목록 (내 단원 · 공유받은 과제 · 학교 공개 과제)
+//   점수 · TSC 는 총괄평가에만 쓴다(사용자 결정 2026-12-30). 형성평가 · 성찰은 유닛 플래너의 '형성평가 · 성찰 및 피드백' 칸에 적는다.
+//   예전에 만든 형성 · 성찰 과제는 목록 아래 '정리할 과제'에 보이고 [유닛 플래너로 옮기기]로 옮긴 뒤 지운다.
 //   #/task/new?unit=…  새 과제      #/task/<id>  과제 고치기 (기본 정보 · 과제 설명서 · TSC · 인쇄)
 //   AI: 단원 플래너 → 과제 설명서, 단원 플래너 + 설명서 → TSC 로 내용을 이어받아 초안을 쓴다.
 import { h, run, fill, subtabs, hashQuery } from './dom.js';
@@ -8,7 +10,7 @@ import { api } from './api.js';
 import { assess } from './assess-api.js';
 import { SCHOOL } from './school.js';
 import { normalize } from './planner-schema.js';
-import { KINDS, CRITERIA, BANDS, BRIEF, gradeNum, gradeLabel, criterionTitle, strandsFor, fmtDay } from './assess-schema.js';
+import { CRITERIA, BANDS, BRIEF, CUSTOM_START, gradeNum, gradeLabel, criterionTitle, strandsFor, fmtDay } from './assess-schema.js';
 import { aiAssist, unitContext } from './ai-assist.js';
 
 export const ASSESS_TABS = [['#/tasks', '평가 과제'], ['#/scores', '점수 입력'], ['#/std', '내부 표준화']];
@@ -19,8 +21,17 @@ export async function mountTasks(root) {
   const [units, tasks] = await Promise.all([api.units(), assess.tasks(y)]);
   const mineU = units.filter((u) => u.mine && Number(u.year) === y);
   const only = hashQuery().unit;
-  const shared = tasks.filter((t) => !t.mine && t.canScore);
-  const others = tasks.filter((t) => !t.mine && !t.canScore);
+  const isSum = (t) => t.kind === '총괄평가';
+  const shared = tasks.filter((t) => !t.mine && t.canScore && isSum(t));
+  const others = tasks.filter((t) => !t.mine && !t.canScore && isSum(t));
+  const legacy = tasks.filter((t) => t.mine && !isSum(t));
+  // 형성 · 성찰 과제 → 유닛 플래너 '형성평가 · 성찰 및 피드백' 칸 끝에 붙이고 과제는 지운다 (점수가 있었다면 함께 지워진다)
+  const moveToPlanner = async (t) => {
+    const u = await api.unit(t.unitId); const b = t.brief || {};
+    const text = [`[${t.kind}] ${t.title}${t.start ? ` (${t.start} ~ ${t.end || t.start})` : ''}`, b.overview, b.procedure, b.product].filter(Boolean).join('\n');
+    await api.saveUnit({ ...u, formative: [u.formative, text].filter((x) => String(x || '').trim()).join('\n\n') });
+    await assess.deleteTask(t.id);
+  };
   const card = (t) => h('a', { class: 'task-card', href: '#/task/' + t.id },
     h('div', {}, h('span', { class: 'tag' + (t.kind === '총괄평가' ? '' : ' gray') }, t.kind), ' ', h('b', {}, t.title)),
     h('p', { class: 'muted small' }, [t.start ? `${fmtDay(t.start)} ~ ${fmtDay(t.end)}` : '기간 미정', `기준 ${t.criteria.join(' · ')}`, t.grades.map((g) => g + '학년').join(', ') || '학년 미정',
@@ -28,17 +39,22 @@ export async function mountTasks(root) {
     !t.mine && h('p', { class: 'muted small' }, `${t.subject} · ${t.ownerName || ''}${t.canScore ? ' · 함께 점수 입력' : ''}`));
   fill(root,
     subtabs(ASSESS_TABS, '#/tasks'),
-    h('div', { class: 'ed-head' }, h('div', {}, h('p', { class: 'eyebrow' }, `${y}학년도`), h('h1', {}, '단원별 평가 과제')),
+    h('div', { class: 'ed-head' }, h('div', {}, h('p', { class: 'eyebrow' }, `${y}학년도`), h('h1', {}, '단원별 총괄평가 과제')),
       h('select', { 'aria-label': '학년도', onchange: (e) => { sessionStorage.setItem('at_year', e.target.value); mountTasks(root); } }, SCHOOL.years.map((v) => h('option', { value: v, selected: v === y }, v + '학년도')))),
     mineU.length === 0 && h('p', { class: 'note' }, '이 학년도에 내 단원이 없습니다. 유닛 플래너를 먼저 만들면 그 단원에 평가 과제를 붙일 수 있습니다. ', h('a', { href: '#/unit/new' }, '새 유닛 플래너')),
     mineU.filter((u) => !only || u.id === only).map((u) => {
-      const list = tasks.filter((t) => t.unitId === u.id);
+      const list = tasks.filter((t) => t.unitId === u.id && isSum(t));
       return h('section', { class: 'card' },
         h('div', { class: 'ai-head' }, h('div', {}, h('p', { class: 'eyebrow' }, `${u.subject} · ${u.grade}`), h('h2', {}, u.title)),
-          h('div', { class: 'row', style: 'margin:0' }, h('a', { class: 'btn ghost small', href: '#/unit/' + u.id }, '유닛 플래너'), h('a', { class: 'btn small', href: '#/task/new?unit=' + u.id }, '+ 평가 과제'))),
-        list.length ? h('div', { class: 'task-grid' }, list.map(card)) : h('p', { class: 'muted small' }, '아직 평가 과제가 없습니다.'));
+          h('div', { class: 'row', style: 'margin:0' }, h('a', { class: 'btn ghost small', href: '#/unit/' + u.id }, '유닛 플래너'), h('a', { class: 'btn small', href: '#/task/new?unit=' + u.id }, '+ 총괄평가 과제'))),
+        list.length ? h('div', { class: 'task-grid' }, list.map(card)) : h('p', { class: 'muted small' }, '아직 총괄평가 과제가 없습니다. 형성평가 · 성찰은 유닛 플래너의 \'형성평가 · 성찰 및 피드백\' 칸에 적습니다.'));
     }),
     shared.length > 0 && h('section', { class: 'card' }, h('h2', {}, '함께 점수를 입력하는 과제'), h('div', { class: 'task-grid' }, shared.map(card))),
+    legacy.length > 0 && h('section', { class: 'card soft' }, h('h2', {}, `정리할 과제 · ${legacy.length}개`),
+      h('p', { class: 'muted small' }, '점수와 TSC 는 이제 총괄평가에만 씁니다. 형성평가 · 성찰 과제는 [유닛 플래너로 옮기기]를 누르면 그 단원의 \'형성평가 · 성찰 및 피드백\' 칸 끝에 내용이 붙고 과제는 지워집니다.'),
+      h('ul', { class: 'src-list' }, legacy.map((t) => h('li', {}, h('div', {}, h('span', { class: 'tag gray' }, t.kind), ' ', h('b', {}, t.title), h('p', { class: 'muted small' }, ` · ${t.start ? fmtDay(t.start) + ' ~ ' + fmtDay(t.end) : '기간 미정'}`)),
+        h('div', { class: 'row' }, h('a', { class: 'btn ghost small', href: '#/task/' + t.id }, '보기'),
+          h('button', { type: 'button', class: 'btn small', onclick: (e) => { if (sure(`'${t.title}' 내용을 유닛 플래너 '형성평가 · 성찰 및 피드백' 칸으로 옮기고 이 과제를 지울까요? 이 과제에 입력한 점수가 있다면 함께 지워집니다.`)) run(e.currentTarget, async () => { await moveToPlanner(t); mountTasks(root); }); } }, '유닛 플래너로 옮기기')))))),
     others.length > 0 && h('details', { class: 'card' }, h('summary', {}, h('b', {}, `다른 선생님의 공개 과제 ${others.length}개`)), h('div', { class: 'task-grid', style: 'margin-top:12px' }, others.map(card))));
 }
 
@@ -50,6 +66,7 @@ export async function mountTask(root, id, me) {
   let unit = t.unitId ? normalize(await api.unit(t.unitId).catch(() => ({}))) : null;
   const teachers = await assess.teachers().catch(() => []);
   const ro = !isNew && !t.mine;
+  const summative = t.kind === '총괄평가';
   let tab = sessionStorage.getItem('at_task_tab') || 'basic', dirty = false, aiBox = null;
   if (isNew) tab = 'basic';
   const setTab = (k) => { tab = k; sessionStorage.setItem('at_task_tab', k); aiBox = null; draw(); scrollTo(0, 0); };
@@ -67,7 +84,7 @@ export async function mountTask(root, id, me) {
   }
   const taskContext = () => [unitContext(unit), `평가 과제 제목: ${t.title}`, `평가 유형: ${t.kind}`, `평가 기준: ${t.criteria.map((c) => `${c} ${criterionTitle(subject(), gradeL(), c)}`).join(', ')}`,
     t.start ? `기간: ${t.start} ~ ${t.end || t.start}` : ''].filter(Boolean).join('\n');
-  const briefText = () => BRIEF.map((b) => (t.brief[b.key] ? `${b.label}: ${t.brief[b.key]}` : '')).filter(Boolean).join('\n');
+  const briefText = () => briefItems().filter((it) => it.text).map((it) => `${it.label}: ${it.text}`).join('\n');
 
   // ── 기본 정보 ──
   function basic() {
@@ -83,7 +100,7 @@ export async function mountTask(root, id, me) {
           h('div', { class: 'field wide' }, h('label', { class: 'f-label' }, '과제 제목 ', h('b', { class: 'req' }, '*'),
               !ro && unit?.summativeTitle && h('button', { type: 'button', class: 'link', onclick: () => { t.title = unit.summativeTitle; if (!t.brief.overview && unit.summativeOutline) t.brief.overview = unit.summativeOutline; touch(); draw(); } }, '단원의 총괄평가 주제 가져오기')),
             h('input', { type: 'text', value: t.title, disabled: ro, placeholder: '예: 재료 실험 기록과 추상 조형물', oninput: (e) => { t.title = e.target.value; touch(); } })),
-          h('div', { class: 'field' }, h('label', { class: 'f-label' }, '평가 유형'), h('select', { disabled: ro, onchange: (e) => { t.kind = e.target.value; touch(); } }, KINDS.map((k) => h('option', { selected: k === t.kind }, k)))),
+          h('div', { class: 'field' }, h('label', { class: 'f-label' }, '평가 유형'), h('p', {}, h('span', { class: 'tag' + (summative ? '' : ' gray') }, t.kind), summative ? '' : ' (점수 · TSC 는 총괄평가에만 씁니다)')),
           h('div', { class: 'field' }, h('label', { class: 'f-label' }, '점수를 입력할 학년'),
             h('div', { class: 'chips' }, [1, 2, 3].map((g) => h('label', { class: 'chip' + (t.grades.includes(g) ? ' on' : '') }, h('input', { type: 'checkbox', checked: t.grades.includes(g), disabled: ro,
               onchange: (e) => { t.grades = e.target.checked ? [...t.grades, g].sort() : t.grades.filter((x) => x !== g); e.target.parentElement.classList.toggle('on', e.target.checked); touch(); } }), gradeLabel(g))))),
@@ -97,25 +114,50 @@ export async function mountTask(root, id, me) {
           x.name)))));
   }
 
-  // ── 과제 설명서 ──
+  // ── 과제 설명서: GRASPS(기본) 또는 선생님이 직접 만드는 형식 ──
   function brief() {
     const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, 520) + 'px'; };
+    const custom = t.brief.format === 'custom';
+    const items = briefItems();
+    const setFormat = (f) => {
+      if (f === 'custom' && !(t.brief.sections || []).length) t.brief.sections = CUSTOM_START.map((s) => ({ title: s.title, text: t.brief[s.from] || '' }));
+      t.brief = { ...t.brief, format: f }; t.aiBrief = []; touch(); draw();
+    };
+    const setText = (it, v) => { if (custom) t.brief.sections[it.i].text = v; else t.brief[it.key] = v; touch(); };
     return h('div', {},
+      h('div', { class: 'fmt-row' },
+        h('span', { class: 'f-label', style: 'margin:0' }, '설명서 형식'),
+        h('div', { class: 'seg', role: 'radiogroup', 'aria-label': '설명서 형식' },
+          [['grasps', 'GRASPS (기본)'], ['custom', '직접 만들기']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'aria-checked': (custom ? 'custom' : 'grasps') === k, class: (custom ? 'custom' : 'grasps') === k ? 'on' : '', disabled: ro, onclick: () => setFormat(k) }, label))),
+        h('span', { class: 'muted small' }, custom ? '항목 이름을 바꾸거나 더하고 뺄 수 있습니다. GRASPS 로 돌아가도 그쪽 내용은 남아 있습니다.' : '목표 · 역할 · 대상 · 상황 · 결과물 · 기준 순서의 기본 형식입니다.')),
       !ro && h('div', { class: 'row', style: 'margin:0 0 12px' }, h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
         aiBox = aiAssist({ title: 'AI 로 과제 설명서 채우기', unit: { title: unit?.title, subject: subject(), grade: gradeL() }, context: taskContext(),
-          fields: BRIEF.map((b) => ({ key: b.key, label: b.label, hint: b.ai, current: t.brief[b.key] || '' })),
-          onApply: (v) => { t.brief = { ...t.brief, ...v }; t.aiBrief = Object.keys(v); touch(); aiBox = null; draw(); }, onClose: () => { aiBox = null; draw(); } });
+          fields: items.filter((it) => it.label.trim()).map((it) => ({ key: it.key, label: it.label, hint: it.ai, current: it.text })),
+          onApply: (v) => { for (const it of items) if (v[it.key] != null) setText(it, v[it.key]); t.aiBrief = Object.keys(v); aiBox = null; draw(); }, onClose: () => { aiBox = null; draw(); } });
         draw(); } }, '✦ AI 로 채우기 (단원 플래너에서 이어받기)')),
       aiBox,
       h('fieldset', { class: 'group' }, h('legend', {}, '학생에게 나눠 줄 과제 설명서'),
-        h('div', { class: 'grid' }, BRIEF.map((b) => {
-          const ta = h('textarea', { value: t.brief[b.key] || '', disabled: ro, oninput: (e) => { grow(e.target); t.brief[b.key] = e.target.value; touch(); } });
+        h('div', { class: 'grid' }, items.map((it) => {
+          const ta = h('textarea', { value: it.text, disabled: ro, 'aria-label': it.label || '항목 내용', oninput: (e) => { grow(e.target); setText(it, e.target.value); } });
           requestAnimationFrame(() => grow(ta));
-          return h('div', { class: 'field' + (['overview', 'situation', 'procedure', 'notes'].includes(b.key) ? ' wide' : '') + (t.aiBrief?.includes(b.key) ? ' is-ai' : '') },
-            h('label', { class: 'f-label' }, b.label, t.aiBrief?.includes(b.key) && h('span', { class: 'ai-mark' }, 'AI 초안')), ta);
-        }))));
+          const mark = t.aiBrief?.includes(it.key) && h('span', { class: 'ai-mark' }, 'AI 초안');
+          return h('div', { class: 'field' + (custom || it.wide ? ' wide' : '') + (mark ? ' is-ai' : '') },
+            custom
+              ? h('div', { class: 'sec-head' },
+                  h('input', { type: 'text', value: it.label, disabled: ro, placeholder: '항목 이름 (예: 탐구 질문, 발표 방법)', 'aria-label': `항목 ${it.i + 1} 이름`, oninput: (e) => { t.brief.sections[it.i].title = e.target.value; touch(); } }),
+                  mark,
+                  !ro && h('button', { type: 'button', class: 'link', 'aria-label': `항목 ${it.i + 1} 위로`, disabled: it.i === 0, onclick: () => { const a = t.brief.sections; [a[it.i - 1], a[it.i]] = [a[it.i], a[it.i - 1]]; touch(); draw(); } }, '↑'),
+                  !ro && h('button', { type: 'button', class: 'link danger', onclick: () => { t.brief.sections.splice(it.i, 1); touch(); draw(); } }, '빼기'))
+              : h('label', { class: 'f-label' }, it.label, mark),
+            ta);
+        })),
+        custom && !ro && h('button', { type: 'button', class: 'btn ghost small', style: 'margin-top:12px', onclick: () => { t.brief.sections.push({ title: '', text: '' }); touch(); draw(); } }, '+ 항목 더하기')));
   }
-
+  // 지금 형식의 설명서 항목: [{ key, label, text, ai, i? }]
+  function briefItems() {
+    if (t.brief.format === 'custom') return (t.brief.sections || []).map((s, i) => ({ key: 'sec' + i, i, label: s.title || '', text: s.text || '', ai: `'${s.title || '항목'}' 에 들어갈 과제 설명 (학생에게 나눠 주는 글, 2~5문장 또는 목록)` }));
+    return BRIEF.map((b) => ({ key: b.key, label: b.label, text: t.brief[b.key] || '', ai: b.ai, wide: ['overview', 'situation', 'procedure', 'notes'].includes(b.key) }));
+  }
   // ── TSC ──
   function tsc() {
     if (!t.criteria.length) return h('p', { class: 'note' }, '기본 정보에서 평가 기준을 먼저 고르세요.');
@@ -157,7 +199,7 @@ export async function mountTask(root, id, me) {
         h('h1', {}, t.title || '제목 없는 과제'),
         h('p', { class: 'muted' }, `단원: ${unit?.title || t.unitTitle || ''}${t.start ? ` · 기간 ${t.start} ~ ${t.end || t.start}` : ''} · 평가 기준 ${t.criteria.join(', ')}`),
         unit?.soi && h('p', { class: 'soi' }, h('b', {}, '탐구 진술 '), unit.soi),
-        BRIEF.filter((b) => t.brief[b.key]).map((b) => h('section', {}, h('h3', {}, b.label), h('p', { class: 'pre' }, t.brief[b.key]))),
+        briefItems().filter((it) => it.text).map((it) => h('section', {}, h('h3', {}, it.label), h('p', { class: 'pre' }, it.text))),
         t.criteria.map((c) => {
           const strands = strandsFor(subject(), gradeL(), c).filter((s) => Object.values(t.tsc?.[c]?.[s.strand] || {}).some((v) => v));
           return strands.length > 0 && h('section', {}, h('h3', {}, `기준 ${c}: ${criterionTitle(subject(), gradeL(), c)} — 과제별 평가 기준(TSC)`),
@@ -167,15 +209,16 @@ export async function mountTask(root, id, me) {
   }
 
   function draw() {
-    const tabs = [['basic', '① 기본 정보'], ['brief', '② 과제 설명서'], ['tsc', '③ TSC'], ['sheet', '④ 인쇄 미리보기']];
+    const tabs = summative ? [['basic', '① 기본 정보'], ['brief', '② 과제 설명서'], ['tsc', '③ TSC'], ['sheet', '④ 인쇄 미리보기']] : [['basic', '① 기본 정보'], ['brief', '② 과제 설명서'], ['sheet', '③ 인쇄 미리보기']];
+    if (!summative && tab === 'tsc') tab = 'basic';
     fill(root,
       h('div', { class: 'no-print' }, subtabs(ASSESS_TABS, '#/tasks')),
       h('div', { class: 'ed-head no-print' },
-        h('div', {}, h('p', { class: 'eyebrow' }, ro ? `${t.ownerName || ''} 선생님의 과제 · 보기만 가능` : isNew && !t.id ? '새 평가 과제' : '평가 과제 고치기'), h('h1', {}, t.title || '제목 없는 과제'),
+        h('div', {}, h('p', { class: 'eyebrow' }, ro ? `${t.ownerName || ''} 선생님의 과제 · 보기만 가능` : isNew && !t.id ? '새 총괄평가 과제' : summative ? '총괄평가 과제 고치기' : t.kind + ' 과제 (정리할 과제)'), h('h1', {}, t.title || '제목 없는 과제'),
           unit && h('p', { class: 'muted small' }, `${unit.subject} · ${unit.title}`)),
         h('div', { class: 'row' },
           h('a', { class: 'btn ghost small', href: '#/tasks' }, '목록으로'),
-          t.id && t.canScore !== false && h('a', { class: 'btn ghost small', href: `#/scores?task=${t.id}` }, '점수 입력'),
+          t.id && summative && t.canScore !== false && h('a', { class: 'btn ghost small', href: `#/scores?task=${t.id}` }, '점수 입력'),
           !ro && t.id && h('button', { type: 'button', class: 'btn danger small', onclick: (e) => { if (sure(`'${t.title}' 과제를 지울까요? 입력된 점수도 함께 지워지고 되돌릴 수 없습니다.`)) run(e.currentTarget, async () => { await assess.deleteTask(t.id); location.hash = '#/tasks'; }); } }, '지우기'),
           !ro && h('button', { type: 'button', class: 'btn small', onclick: (e) => save(e.currentTarget) }, '저장'),
           h('span', { class: 'saved-msg', role: 'status' }))),

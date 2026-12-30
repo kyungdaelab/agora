@@ -43,6 +43,7 @@ export async function mountGrowth(root) {
   else {
     try {
       const d = await assess.sheet(y, subject, pick.grade, pick.cls);
+      d.tasks = d.tasks.filter((t) => (t.kind || '총괄평가') === '총괄평가');   // 성적은 총괄평가만
       const sc = (st, t, c) => d.scores.find((x) => x.student === st && x.task === t && x.criterion === c)?.score;
       const gl = gradeLabel(pick.grade);
       const used = CRITERIA.filter((c) => d.tasks.some((t) => t.criteria.includes(c)));
@@ -69,7 +70,7 @@ export async function mountFinal(root) {
   const { y, subject, pick, bar } = await pickers('#/final');
   if (!subject || !pick) return fill(root, subtabs(GRADE_TABS, '#/final'), h('div', { class: 'ed-head' }, h('h1', {}, '과목별 성적')), bar, h('p', { class: 'note' }, '과목과 반을 고르세요.'));
   let d;
-  try { d = await assess.sheet(y, subject, pick.grade, pick.cls); }
+  try { d = await assess.sheet(y, subject, pick.grade, pick.cls); d.tasks = d.tasks.filter((t) => (t.kind || '총괄평가') === '총괄평가'); }
   catch (e) { return fill(root, subtabs(GRADE_TABS, '#/final'), h('div', { class: 'ed-head' }, h('h1', {}, '과목별 성적')), bar, noAccess(e)); }
   const gl = gradeLabel(pick.grade);
   const fin = {}, com = {}, changed = new Set(), comChanged = new Set();

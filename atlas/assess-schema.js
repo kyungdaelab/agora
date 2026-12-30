@@ -23,6 +23,15 @@ export const BRIEF = [
   { key: 'notes', label: '유의 사항 (학업 윤리 등)', ai: '학업 윤리 · 출처 표기 · 안전 등 유의 사항' },
 ];
 
+// '직접 만들기' 형식을 처음 고를 때 들어가는 항목 (선생님이 이름을 바꾸고 더하고 뺄 수 있다). from: GRASPS 칸에서 내용을 옮겨 올 칸
+export const CUSTOM_START = [
+  { title: '과제 개요', from: 'overview' }, { title: '수행 내용', from: 'procedure' }, { title: '결과물', from: 'product' },
+  { title: '제출 방법 · 기한', from: 'submission' }, { title: '유의 사항', from: 'notes' },
+];
+
+// 점수 · TSC · 성적은 총괄평가에만 (형성평가 · 성찰은 유닛 플래너에 적는다)
+export const isSummative = (t) => (t?.kind || '총괄평가') === '총괄평가';
+
 // 학년 이름 ↔ 숫자 ('1학년 / MYP 2' ↔ 1)
 export const gradeNum = (label) => Number(String(label || '').match(/^(\d)/)?.[1] || 0);
 export const gradeLabel = (n) => SCHOOL.grades.find((g) => gradeNum(g) === Number(n)) || `${n}학년`;

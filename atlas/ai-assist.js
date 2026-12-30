@@ -3,7 +3,7 @@
 //   학생 이름 · 점수는 context 에 넣지 않는다 (부르는 쪽이 지킨다).
 //
 //   aiAssist({ title, fields: [{ key, label, hint, current }], context, unit, onApply(values), onClose })  → <section>
-import { h, run } from './dom.js';
+import { h, run, fill } from './dom.js';
 import { tell } from './ask.js';
 import { api, DEMO } from './api.js';
 
@@ -39,7 +39,7 @@ export function aiAssist({ title, fields, context, unit = {}, onApply, onClose }
   function draw() {
     if (review) {
       box.className = 'review';
-      return box.replaceChildren(
+      return fill(box, 
         h('div', { class: 'ai-head' }, h('h3', {}, `AI 제안 검토 · ${review.items.length}칸`), h('span', { class: 'muted small' }, review.model)),
         h('p', { class: 'muted small' }, '넣을 칸만 체크하고, 내용은 여기서 바로 고칠 수 있습니다. [고른 칸 넣기]를 눌러야 들어갑니다.'),
         review.items.map((x) => {
@@ -56,7 +56,7 @@ export function aiAssist({ title, fields, context, unit = {}, onApply, onClose }
     }
     box.className = 'ai-panel';
     const err = h('p', { class: 'err', role: 'alert' });
-    box.replaceChildren(
+    fill(box, 
       h('div', { class: 'ai-head' }, h('h3', {}, title), h('button', { type: 'button', class: 'link', onclick: () => onClose?.() }, '닫기')),
       h('p', { class: 'muted small' }, '앞 단계(단원 플래너 · 과제)의 내용을 이어받아 초안을 만듭니다. 학생 이름 · 점수는 보내지 않습니다.'),
       context && h('details', { class: 'rv-cur' }, h('summary', {}, 'AI 에게 함께 보내는 앞 단계 내용 보기'), h('pre', {}, context)),

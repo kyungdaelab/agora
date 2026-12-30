@@ -28,7 +28,7 @@ export async function mountStdList(root) {
 
 export async function mountStd(root, id, me) {
   const isNew = id === 'new';
-  const tasks = await assess.tasks(year());
+  const tasks = (await assess.tasks(year())).filter((t) => t.kind === '총괄평가');
   const teachers = await assess.teachers().catch(() => []);
   let s = isNew ? { id: '', taskId: tasks.find((t) => t.mine)?.id || '', title: '', criterion: 'A', date: '', status: 'planned', summary: '', participants: [{ id: me.id, name: me.name }], samples: [], canEdit: true, me: me.id } : await assess.std(id);
   let aiBox = null;

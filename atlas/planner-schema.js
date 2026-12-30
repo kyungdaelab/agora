@@ -82,8 +82,9 @@ export const SECTIONS = [
       { title: '차시별 수업 흐름', fields: [
         { key: 'flows', label: '수업 흐름', type: 'flows', wide: true, ai: '차시 범위(예: 1~2차시)와 그 차시의 탐구 질문 · 학습 활동 · 교수 전략 · ATL 활동을 담은 흐름 4~6개' },
       ] },
-      { title: '형성평가와 차별화', fields: [
-        { key: 'formative', label: '형성평가 및 피드백', type: 'textarea', wide: true, ai: '단원 전체의 형성평가와 피드백 방법' },
+      { title: '형성평가 · 성찰과 차별화', fields: [
+        { key: 'formative', label: '형성평가 · 성찰 및 피드백', type: 'textarea', wide: true, ph: '형성평가 · 성찰 활동의 내용, 시기, 피드백 방법 (점수는 매기지 않음. 점수 · TSC 는 총괄평가 과제에만)',
+          ai: '단원 중의 형성평가 · 학생 성찰 활동과 피드백 방법 (시기와 함께, 점수 없이)' },
         { key: 'differentiation', label: '차별화', type: 'textarea', wide: true, ai: '지원이 필요한 학생과 확장이 필요한 학생을 위한 내용 · 과정 · 결과물 조정' },
       ] },
       { title: '참고자료 및 자원', fields: [
