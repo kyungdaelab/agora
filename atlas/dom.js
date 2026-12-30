@@ -29,3 +29,15 @@ export async function run(btn, work, errBox) {
 export const fill = (root, ...kids) => root.replaceChildren(...kids.flat(Infinity).filter((x) => x != null && x !== false));
 
 export const fmtDate = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`; };
+
+// 화면 안 작은 탭 줄: subtabs([[주소, 이름], …], 지금 주소)
+export const subtabs = (items, now) => h('nav', { class: 'subtabs', 'aria-label': '하위 메뉴' },
+  items.map(([href, label]) => h('a', { href, class: now.startsWith(href) ? 'on' : '', 'aria-current': now.startsWith(href) ? 'page' : null }, label)));
+
+// 주소의 ?뒤 값 읽기 (#/scores?task=…)
+export const hashQuery = () => Object.fromEntries(new URLSearchParams((location.hash.split('?')[1] || '')));
+
+// 글자를 파일로 내려받기 (CSV 등)
+export function download(name, text, type = 'text/csv') {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

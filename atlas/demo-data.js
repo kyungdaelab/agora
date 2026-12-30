@@ -61,8 +61,8 @@ export function scrubText(t) {
 export const rowsToText = (rows) => rows.map((r) => r.join(' | ')).join('\n');
 
 // ── 흉내 AI: 자료의 글을 엮어 칸마다 그럴듯한 초안을 만든다 (연습 모드에서 화면 흐름을 보여 주는 용도) ──
-export function demoFill(unit, fields, sources) {
-  const all = sources.map((s) => s.text).join('\n');
+export function demoFill(unit, fields, sources, context = '') {
+  const all = sources.map((s) => s.text).join('\n') + '\n' + context;
   const lines = all.split('\n').map((x) => x.trim()).filter(Boolean);
   const std = lines.filter((x) => x.startsWith('·')).map((x) => x.replace(/^·\s*/, ''));
   const memo = lines.filter((x) => /^- /.test(x)).map((x) => x.slice(2));
@@ -91,9 +91,23 @@ export function demoFill(unit, fields, sources) {
       case 'differentiation': v = (lines.find((x) => x.startsWith('다음에는')) || '').replace(/^다음에는:\s*/, '') || '지원이 필요한 학생에게는 선택지를 줄이고, 확장이 필요한 학생에게는 결합 과제를 준다.'; break;
       case 'resources': v = sources.map((s) => '- ' + s.title).join('\n') + (all.includes('활동지') ? '\n' + lines.filter((x) => x.includes('활동지')).map((x) => '- ' + x.split(' | ')[0]).join('\n') : ''); break;
       case 'reflBefore': v = '학생들은 초등학교에서 기본 재료를 다뤄 보았으나 물성을 의도적으로 실험한 경험은 적다. 과학의 물질 단원과 연계할 수 있다.'; break;
-      default: v = `${f.label}: ${topic}에 맞춰 자료를 바탕으로 적은 초안입니다.`;
+      // 평가 과제 · 과제 설명서 · TSC (앞 단계 내용을 이어받는 흉내)
+      case 'title': v = (context.match(/총괄평가 주제: (.+)/) || [])[1] || `${topic} 총괄평가`; break;
+      case 'overview': v = `이 과제에서 여러분은 '${topic}' 단원에서 탐구한 내용을 바탕으로 결과물을 만들고 발표합니다. 탐구 진술과 연결해 생각을 보여 주세요.`; break;
+      case 'goal': v = '실험으로 발견한 재료의 성질을 살려 나만의 생각을 담은 작품을 만든다.'; break;
+      case 'role': v = '신진 예술가'; break;
+      case 'audience': v = '교내 작은 전시를 찾는 학생 · 선생님'; break;
+      case 'situation': v = '학교 공간에서 열리는 작은 전시에 작품을 출품하게 되었습니다. 관람객이 재료의 새로운 모습을 발견하도록 돕는 작품이 필요합니다.'; break;
+      case 'product': v = '조형물 1점, 실험 기록지, 작가 노트(300자 내외)'; break;
+      case 'procedure': v = '1. 재료 실험 기록하기\n2. 실험 결과에서 표현할 성질 고르기\n3. 아이디어 스케치와 계획\n4. 작품 제작\n5. 작가 노트 쓰기와 전시'; break;
+      case 'submission': v = '과제 기간 마지막 수업 시간에 작품과 실험 기록지를 제출합니다.'; break;
+      case 'resources': v = '실험 기록지, 재료 물성 사전, 현대 재료 미술 작가 슬라이드'; break;
+      case 'notes': v = '다른 사람의 작품 · 이미지를 참고했다면 출처를 밝힙니다. 공구는 안전 수칙을 지켜 사용합니다.'; break;
+      default:
+        if (f.key.startsWith('tsc_')) { v = `[${topic}] ` + String(f.hint || '').replace(/^.*?기술어:\s*/, '').replace(/합니다\./g, '합니다(이 과제의 결과물로).'); break; }
+        v = `${f.label}: ${topic}에 맞춰 자료를 바탕으로 적은 초안입니다.`;
     }
-    const c = cleanAiValue(FIELD[f.key], unit, v);
+    const c = cleanAiValue(FIELD[f.key] && !f.free ? FIELD[f.key] : { ...f, type: f.type || 'textarea' }, unit, v);
     if (c !== undefined) out[f.key] = c;
   }
   return out;

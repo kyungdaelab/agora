@@ -15,7 +15,7 @@
 //   googleConnect() · googleDisconnect() · googleFinish()   (구글 드라이브 연결: drive.file 권한)
 //   pickerToken()                → { token, key, appId }  (드라이브에서 고르기 창용, 잠깐 쓰는 열쇠)
 //   setAiKey(key) · clearAiKey() (선생님 본인의 Gemini API 열쇠. 서버에만 저장, 다시 보여 주지 않음)
-//   fill({ unit, fields, sourceIds, note }) → { values: { 칸: 값 }, model }
+//   fill({ unit, fields, sourceIds, note, context }) → { values: { 칸: 값 }, model }   (context: 앞 단계에서 이어받은 단원 · 과제 내용, 학생 정보 없음)
 import { SUPABASE_URL, SUPABASE_KEY, ALLOWED_DOMAIN, AI_FUNCTION } from './config.js';
 import { DEMO_ME, demoUnits, DEMO_DRIVE, scrubRows, scrubText, rowsToText, demoFill } from './demo-data.js';
 
@@ -86,11 +86,11 @@ const demo = {
   async pickerToken() { return { demo: true, files: DEMO_DRIVE.map(({ id, kind, title }) => ({ id, kind, title })) }; },
   async setAiKey(key) { if (!/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/.test(String(key).trim())) throw new Error('Gemini API 열쇠 모양이 아닙니다. aistudio.google.com 에서 만든 열쇠(AIza… 또는 AQ.… 로 시작)를 그대로 붙여 넣어 주세요'); const s = load(); s.myKey = true; save(s); },
   async clearAiKey() { const s = load(); s.myKey = false; save(s); },
-  async fill({ unit, fields, sourceIds }) {
-    const s = load(), srcs = s.sources.filter((x) => sourceIds.includes(x.id));
-    if (!srcs.length) throw new Error('AI 가 읽을 자료를 하나 이상 골라 주세요');
+  async fill({ unit, fields, sourceIds, context = '' }) {
+    const s = load(), srcs = s.sources.filter((x) => (sourceIds || []).includes(x.id));
+    if (!srcs.length && !String(context).trim()) throw new Error('AI 가 읽을 자료를 하나 이상 골라 주세요');
     await wait(1200);
-    return { values: demoFill(unit, fields, srcs), model: '연습 모드 (흉내 AI · 실제 AI 아님)' };
+    return { values: demoFill(unit, fields, srcs, context), model: '연습 모드 (흉내 AI · 실제 AI 아님)' };
   },
 };
 
@@ -98,7 +98,7 @@ const demo = {
 let clientPromise = null;
 const client = () => (clientPromise ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm')
   .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_KEY)));
-async function rpc(name, args) {
+export async function rpc(name, args) {
   const { data, error } = await (await client()).rpc(name, args);
   if (error) {
     if (/Could not find the function|does not exist/i.test(error.message)) throw new Error('서버 준비가 아직 끝나지 않았습니다 (db/0001_atlas.sql 실행 필요)');
@@ -107,7 +107,7 @@ async function rpc(name, args) {
   return data;
 }
 // 서버 함수 atlas-ai 부르기
-async function fn(action, body = {}) {
+export async function fn(action, body = {}) {
   const c = await client(), { data: { session } } = await c.auth.getSession();
   if (!session) throw new Error('로그인이 필요합니다');
   let res;
@@ -156,7 +156,7 @@ const real = {
   pickerToken: () => fn('picker'),
   setAiKey: (key) => rpc('at_ai_key_set', { p_key: String(key).trim() }),
   clearAiKey: () => rpc('at_ai_key_clear'),
-  fill: ({ unit, fields, sourceIds, note }) => fn('fill', { unit, fields, source_ids: sourceIds, note }),
+  fill: ({ unit, fields, sourceIds, note, context }) => fn('fill', { unit, fields, source_ids: sourceIds || [], note, context: context || '' }),
 };
 
 export const api = DEMO ? demo : real;

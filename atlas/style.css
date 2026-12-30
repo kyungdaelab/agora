@@ -170,3 +170,97 @@ dialog.ask::backdrop { background: rgba(20,20,18,.4); }
   .top { height: auto; flex-wrap: wrap; padding: 10px 24px; gap: 8px; }
   .nav { order: 3; width: 100%; }
 }
+
+/* ───── 평가 · 성적 (2단계) ───── */
+.subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-top: 18px; overflow-x: auto; }
+.subtabs a { text-decoration: none; padding: 10px 14px; color: var(--sub); border-bottom: 2px solid transparent; white-space: nowrap; font-size: 15px; }
+.subtabs a.on { color: var(--text); border-color: var(--accent); font-weight: 700; }
+.task-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.task-card { display: block; text-decoration: none; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fff; transition: border-color .15s; }
+.task-card:hover { border-color: var(--accent); }
+.task-card b { font-size: 16px; }
+.steps.four { grid-template-columns: repeat(4, 1fr); }
+.objs.two { grid-template-columns: 1fr 1fr; }
+.tag.warn { background: #fdecea; color: var(--danger); }
+.tiny { font-size: 11.5px; line-height: 1.4; margin-top: 2px; }
+
+/* TSC 표 */
+.tsc-wrap, .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.tsc-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tsc-table th, .tsc-table td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 8px; vertical-align: top; text-align: left; }
+.tsc-table thead th { background: #f4f2ee; position: sticky; top: 0; }
+.tsc-table tbody th { width: 64px; background: #f8f7f4; font-weight: 700; text-align: center; }
+.tsc-table td { min-width: 220px; }
+.tsc-table textarea { min-height: 64px; font-size: 14px; }
+.ib-desc { font-size: 12.5px; color: var(--sub); background: #f6f5f2; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; line-height: 1.5; }
+
+/* 점수표 */
+.score-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.score-table th, .score-table td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: center; white-space: nowrap; }
+.score-table thead th { background: #f4f2ee; position: sticky; top: 0; z-index: 1; font-size: 13.5px; }
+.score-table td:nth-child(2), .score-table th:nth-child(2) { text-align: left; position: sticky; left: 0; background: #fff; }
+.score-table thead th:nth-child(2) { background: #f4f2ee; }
+.score-table tbody tr:hover td { background: #fafaf7; }
+.score-table td input[type=text] { min-height: 36px; min-width: 200px; font-size: 14px; }
+.score-table.final td textarea { min-width: 260px; min-height: 56px; font-size: 14px; }
+.score-table select.lv { min-height: 36px; width: 64px; padding: 0 6px; font-weight: 700; text-align: center; }
+.lv.t1, .lvpill.t1 { background: #fdecea; color: #8c2f22; }
+.lv.t2, .lvpill.t2 { background: #fff4dc; color: #7a5300; }
+.lv.t3, .lvpill.t3 { background: #e7f2ec; color: #1d5c48; }
+.lv.t4, .lvpill.t4 { background: #d4ebe0; color: #0f4433; }
+.lvpill { display: inline-block; min-width: 28px; padding: 1px 8px; border-radius: 999px; font-weight: 700; font-size: 13.5px; background: #efede8; }
+.growth td.up { color: #1d5c48; font-weight: 700; } .growth td.down { color: var(--danger); font-weight: 700; }
+.grade { display: inline-block; min-width: 30px; padding: 2px 8px; border-radius: 8px; background: var(--accent); color: #fff; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 12px 0; }
+.stat { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; }
+.stat span { font-size: 13px; color: var(--sub); } .stat b { font-size: 26px; line-height: 1.2; } .stat small { color: var(--sub); }
+.bars { display: grid; grid-template-columns: repeat(9, 1fr); align-items: end; gap: 3px; height: 34px; margin-top: 6px; }
+.bars i { display: block; background: #9cc5b5; border-radius: 3px 3px 0 0; min-height: 2px; }
+
+/* 표준화 */
+.sample { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: #fff; }
+.std-scores { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+
+/* 성적표 · 과제 설명서 (인쇄용) */
+.report-card, .print-sheet { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 28px 32px; margin-bottom: 18px; }
+.report-card header { border-bottom: 2px solid var(--text); padding-bottom: 10px; margin-bottom: 14px; }
+.report-card h2, .print-sheet h1 { font-size: 24px; letter-spacing: -.02em; }
+.report-card h3, .print-sheet h3 { font-size: 15px; margin: 16px 0 6px; }
+.rc-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.rc-table th, .rc-table td { border: 1px solid var(--line); padding: 8px 10px; text-align: center; }
+.rc-table td:nth-child(2) { text-align: left; }
+.rc-table thead th { background: #f4f2ee; }
+.rc-table tr.sum td { font-weight: 700; background: #f8f7f4; }
+.pre { white-space: pre-wrap; }
+.soi { background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+.print-only { display: none; }
+
+/* 평가 달력 */
+.cal-layout { display: grid; grid-template-columns: 1fr 300px; gap: 14px; align-items: start; padding-bottom: 60px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin-top: 10px; }
+.cal-w { font-size: 12.5px; font-weight: 700; color: var(--sub); padding: 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #f8f7f4; }
+.cal-w.sun { color: var(--danger); } .cal-w.sat { color: #1f6fb2; }
+.cal-d { min-height: 96px; padding: 4px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-d.out { background: #faf9f7; } .cal-d.out .cal-n { color: #bbb; }
+.cal-d.today { background: var(--accent-soft); }
+.cal-n { font-size: 12.5px; font-weight: 700; }
+.cal-chip { display: block; font-size: 11.5px; line-height: 1.35; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--c) 14%, white); color: var(--c); border-left: 3px solid var(--c); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.soon { list-style: none; padding: 0 !important; margin: 0; }
+.soon li { padding: 8px 0; border-top: 1px solid var(--line); }
+.soon a { text-decoration: none; display: block; }
+.dotc { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+
+@media (max-width: 860px) {
+  .cal-layout, .objs.two { grid-template-columns: 1fr; }
+  .steps.four { grid-template-columns: 1fr 1fr; }
+  .cal-d { min-height: 64px; } .cal-chip { font-size: 10.5px; }
+}
+@media print {
+  .demo, .top, .no-print, .subtabs, .ed-head .row, .ai-panel, .review { display: none !important; }
+  .print-only { display: block; }
+  body { background: #fff; }
+  .wrap { max-width: none; padding: 0; }
+  .report-card, .print-sheet { border: 0; padding: 0; margin: 0; page-break-after: always; break-after: page; }
+  .table-wrap, .tsc-wrap { overflow: visible; border: 0; }
+  .score-table select.lv { -webkit-appearance: none; appearance: none; border: 0; background: none; width: auto; }
+}
