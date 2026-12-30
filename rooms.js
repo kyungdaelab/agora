@@ -2,6 +2,7 @@
 //   who  : 누가 들어갈 수 있는지 — 'teacher'(선생님만) 또는 'all'(선생님 · 학생)
 //   state: 'link'(지금은 기존 사이트로 연결) · 'soon'(자리만 준비) · 'app'(교무실 안에 새로 만든 화면)
 //   url  : 지금 쓰는 기존 사이트 주소
+//   next : (선택) 기존 사이트 버튼 옆에 하나 더 보여 줄 새 사이트 { url, label, note }
 export const ROOMS = [
   { id: 'files', name: '온라인 교무실', who: 'teacher', state: 'app', tag: '선생님 전용', desc: '학사 · 업무 자료와 IB 자료' },
   {
@@ -9,6 +10,8 @@ export const ROOMS = [
     desc: '단원 계획서와 평가 달력',
     url: 'https://school-app-rose-nine.vercel.app',
     note: '내년용 새 아틀라스를 이 자리에 넣을 예정입니다. 그때까지는 지금 쓰는 사이트로 연결합니다.',
+    // 새 아틀라스(시험판). 아고라 저장소의 atlas 폴더로 함께 올라간다(원본은 ..\회현아틀라스\새아틀라스). 기존 사이트 버튼은 그대로 둔다
+    next: { url: 'https://kyungdaelab.github.io/agora/atlas/', label: '새 아틀라스 열기 (시험판)', note: '새 아틀라스: 유닛 플래너 · 연결한 자료로 AI 자동 채우기. 같은 구글 계정으로 들어갑니다.' },
   },
   {
     id: 'dynamis', name: '회현 다이나미스', who: 'all', state: 'app', tag: '내년용 시험판',

@@ -588,7 +588,10 @@ function roomView(me, room) {
     h('section', { class: 'hero', style: 'padding-top:24px' }, h('h1', {}, room.name, room.sub ? ` (${room.sub})` : '')),
     h('div', { class: 'place' },
       h('p', {}, room.state === 'link' ? room.note : '이 방은 자리만 준비해 두었습니다. 자료가 정해지면 여기에 화면을 넣습니다.'),
-      room.state === 'link' && h('a', { class: 'btn', href: room.url, target: '_blank', rel: 'noopener' }, '지금 쓰는 사이트 열기')));
+      room.state === 'link' && h('div', { class: 'row' },
+        h('a', { class: 'btn', href: room.url, target: '_blank', rel: 'noopener' }, '지금 쓰는 사이트 열기'),
+        room.next && h('a', { class: 'btn ghost', href: room.next.url + (DEMO ? '?demo' : ''), target: '_blank', rel: 'noopener' }, room.next.label)),
+      room.state === 'link' && room.next?.note && h('p', { class: 'muted', style: 'margin-top:12px' }, room.next.note)));
 }
 
 async function draw() {
