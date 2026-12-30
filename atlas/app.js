@@ -3,6 +3,7 @@
 //   #/units       유닛 플래너 목록
 //   #/tasks · #/task/<id> · #/scores · #/std   평가 (과제 · 설명서 · TSC · 점수 · 표준화)
 //   #/growth · #/final · #/report             성적 (성장 추적 · 과목별 성적 · 종합 성적표)
+//   #/overview · #/analytics · #/unit-mgmt · #/archive   교육과정 (개요 · 분석 · 단원 관리 · 자료집)
 //   #/admin       담임 정하기 (관리자)
 //   #/unit/new    새 유닛 플래너
 //   #/unit/<id>   유닛 플래너 (내 단원은 고치기, 다른 선생님 공개 단원은 보기)
@@ -20,6 +21,7 @@ import { mountTasks, mountTask } from './tasks.js';
 import { mountScores } from './scores.js';
 import { mountStdList, mountStd } from './std.js';
 import { mountGrowth, mountFinal, mountReport } from './reports.js';
+import { mountOverview, mountAnalytics, mountUnitMgmt, mountArchive } from './curriculum.js';
 
 const app = document.getElementById('app');
 document.title = SITE_NAME;
@@ -27,7 +29,7 @@ document.title = SITE_NAME;
 function frame(me, ...body) {
   const path = location.hash || '#/';
   const nav = [['#/', '홈', (p) => p === '#/' || p === ''], ['#/units', '유닛 플래너', (p) => p.startsWith('#/unit')], ['#/tasks', '평가', (p) => /^#\/(tasks?|scores|std)/.test(p)],
-    ['#/final', '성적', (p) => /^#\/(growth|final|report)/.test(p)], ['#/sources', '자료 · AI', (p) => p.startsWith('#/sources')]];
+    ['#/final', '성적', (p) => /^#\/(growth|final|report)/.test(p)], ['#/overview', '교육과정', (p) => /^#\/(overview|analytics|unit-mgmt|archive)/.test(p)], ['#/sources', '자료 · AI', (p) => p.startsWith('#/sources')]];
   if (me.admin) nav.push(['#/admin', '담임', (p) => p.startsWith('#/admin')]);
   return [
     DEMO && h('div', { class: 'demo' }, h('div', { class: 'wrap' }, '연습 모드입니다. 이 브라우저에만 저장되고 실제 서버 · AI 는 쓰지 않습니다. ',
@@ -110,7 +112,7 @@ async function draw() {
   const page = async (mount) => { app.replaceChildren(...frame(me, h('div', { id: 'page' })).filter(Boolean)); await mount(document.getElementById('page')); };
   const task = /^#\/task\/([\w-]+)$/.exec(path), std = /^#\/std\/([\w-]+)$/.exec(path);
   const ROUTES = { '#/tasks': (el) => mountTasks(el), '#/scores': (el) => mountScores(el), '#/std': (el) => mountStdList(el), '#/growth': (el) => mountGrowth(el),
-    '#/final': (el) => mountFinal(el), '#/report': (el) => mountReport(el), '#/admin': (el) => mountAdmin(el), '#/': (el) => mountHome(el, me) };
+    '#/final': (el) => mountFinal(el), '#/report': (el) => mountReport(el), '#/admin': (el) => mountAdmin(el), '#/overview': (el) => mountOverview(el), '#/analytics': (el) => mountAnalytics(el), '#/unit-mgmt': (el) => mountUnitMgmt(el), '#/archive': (el) => mountArchive(el), '#/': (el) => mountHome(el, me) };
   try {
     if (task) await page((el) => mountTask(el, task[1], me));
     else if (std) await page((el) => mountStd(el, std[1], me));

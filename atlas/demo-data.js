@@ -15,6 +15,15 @@ export function demoUnits() {
     { ...base, id: 'u-demo-2', owner: 'demo-me', ownerName: '예시교사 미술', title: '우리 동네 공공 미술', subject: '예술 / 미술', grade: '2학년 / MYP 3', startMonth: 9, visibility: 'draft' },
     { ...base, id: 'u-demo-3', owner: 'demo-other', ownerName: '예시교사 국어', title: '(예시) 주장하는 글쓰기', subject: '언어와 문학 / 국어', grade: '1학년 / MYP 2', startMonth: 10,
       keyConcept: '의사소통', globalContext: '세계화와 지속 가능성', objectives: ['C'] },
+    // 교육과정 화면(개요 · 분석)을 보여 주려고 더한 예시 단원 (꾸며 낸 것)
+    { ...base, id: 'u-demo-4', owner: 'demo-t3', ownerName: '예시교사 과학', title: '(예시) 우리 곁의 생명', subject: '과학 / 과학', grade: '1학년 / MYP 2', startMonth: 4, durationWeeks: 6,
+      keyConcept: '시스템', globalContext: '세계화와 지속 가능성', objectives: ['A', 'B', 'D'], soi: '생물과 환경은 서로 영향을 주고받는 시스템을 이룬다.' },
+    { ...base, id: 'u-demo-5', owner: 'demo-t4', ownerName: '예시교사 수학', title: '(예시) 통계로 읽는 우리 학교', subject: '수학 / 수학', grade: '1학년 / MYP 2', startMonth: 4, startWeek: 3,
+      keyConcept: '관계', globalContext: '공정과 발전', objectives: ['A', 'C'] },
+    { ...base, id: 'u-demo-6', owner: 'demo-other', ownerName: '예시교사 국어', title: '(예시) 나를 소개하는 글', subject: '언어와 문학 / 국어', grade: '1학년 / MYP 2', startMonth: 3,
+      keyConcept: '정체성', globalContext: '정체성과 관계', objectives: ['B', 'D'] },
+    { ...base, id: 'u-demo-7', owner: 'demo-t5', ownerName: '예시교사 영어', title: '(예시) What Should We Do?', subject: '언어습득 / 영어', grade: '2학년 / MYP 3', startMonth: 5,
+      keyConcept: '연결', globalContext: '정체성과 관계', objectives: ['D'] },
   ];
 }
 

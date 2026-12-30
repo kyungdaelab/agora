@@ -279,3 +279,26 @@ dialog.ask::backdrop { background: rgba(20,20,18,.4); }
 .seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
 .sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .sec-head input { font-weight: 700; min-height: 38px; }
+/* ───── 교육과정 (3단계) ───── */
+.hbars { display: grid; gap: 6px; margin-top: 8px; }
+.hbar { display: grid; grid-template-columns: minmax(120px, 240px) 1fr 64px; gap: 10px; align-items: center; font-size: 14px; }
+.hbar-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-t { height: 14px; background: #f1efea; border-radius: 7px; overflow: hidden; }
+.hbar-t i { display: block; height: 100%; background: var(--accent); border-radius: 7px; }
+.hbar b { text-align: right; font-size: 13.5px; }
+.hbar.zero .hbar-l, .hbar.zero b { color: var(--danger); }
+h3.mini { font-size: 13.5px; color: var(--sub); margin: 12px 0 6px; }
+.ov-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.ov-table th, .ov-table td { border: 1px solid var(--line); padding: 6px; vertical-align: top; min-width: 90px; }
+.ov-table thead th { background: #f4f2ee; position: sticky; top: 0; }
+.ov-table tbody th { background: #f8f7f4; text-align: left; white-space: nowrap; position: sticky; left: 0; }
+.ov-chip { display: block; text-decoration: none; background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 3px 6px; margin-bottom: 4px; font-weight: 600; line-height: 1.35; }
+.ov-chip small { display: block; font-weight: 500; color: var(--sub); font-size: 11.5px; }
+.vert-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
+.meter { display: inline-block; width: 64px; height: 8px; background: #f1efea; border-radius: 4px; overflow: hidden; vertical-align: middle; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.mgmt td:nth-child(2) { text-align: left; white-space: normal; min-width: 200px; }
+.ai-note { border: 2px solid var(--ai); }
+.rc-table.arch th { width: 140px; text-align: left; background: #f8f7f4; }
+.rc-table.arch td { text-align: left; }
+@media (max-width: 860px) { .hbar { grid-template-columns: 110px 1fr 56px; } }

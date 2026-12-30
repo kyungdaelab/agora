@@ -6,6 +6,7 @@
 //   signIn() · signOut()
 //   units()                      → [{ id, title, subject, grade, year, visibility, startMonth, startWeek, ownerName, mine, updatedAt }]
 //   unit(id) · saveUnit(u) → id · deleteUnit(id)
+//   unitsFull(year)              → 그 학년도의 공개 단원 + 내 단원, 플래너 내용 전체 (교육과정 화면용, db/0005)
 //   sources()                    → [{ id, kind, title, chars, fetchedAt, url, note }]   (내가 연결한 자료. 다른 선생님은 볼 수 없다)
 //   sourceText(id)               → AI 가 읽는 글 그대로 (개인정보를 걸러 낸 뒤)
 //   addText(title, text)         → 붙여 넣은 글을 자료로
@@ -47,6 +48,7 @@ const demo = {
   async signIn() { const s = load(); s.me = DEMO_ME; save(s); },
   async signOut() { const s = load(); s.me = null; save(s); },
   async units() { const s = load(); return s.units.filter((u) => u.owner === DEMO_ME.id || u.visibility === 'published').map((u) => summary(u, DEMO_ME.id)); },
+  async unitsFull(year) { const s = load(); return s.units.filter((u) => Number(u.year) === Number(year) && (u.owner === DEMO_ME.id || u.visibility === 'published')).map((u) => ({ ...u, mine: u.owner === DEMO_ME.id })); },
   async unit(id) { const u = load().units.find((x) => x.id === id); if (!u) throw new Error('단원을 찾지 못했습니다'); return { ...u, mine: u.owner === DEMO_ME.id }; },
   async saveUnit(u) {
     const s = load(), now = new Date().toISOString(), i = s.units.findIndex((x) => x.id === u.id);
@@ -137,6 +139,7 @@ const real = {
   },
   async signOut() { await (await client()).auth.signOut(); },
   units: () => rpc('at_units'),
+  unitsFull: (year) => rpc('at_units_full', { p_year: Number(year) }),
   unit: (id) => rpc('at_unit', { p_id: id }),
   saveUnit: (u) => { const { mine, ...rest } = u; return rpc('at_unit_save', { p_unit: rest }); },
   deleteUnit: (id) => rpc('at_unit_delete', { p_id: id }),
