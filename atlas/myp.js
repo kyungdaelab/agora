@@ -13,7 +13,7 @@ import { myp } from './myp-api.js';
 import { AGORA_URL } from './config.js';
 import { SCHOOL } from './school.js';
 import { normalize } from './planner-schema.js';
-import { CRITERIA, gradeNum, classLabel, levelTone, fmtDay } from './assess-schema.js';
+import { CRITERIA, gradeNum, classLabel, levelTone, fmtDay, curSem, setSem, taskSem, semLabel } from './assess-schema.js';
 import { aiAssist, unitContext } from './ai-assist.js';
 
 export const MYP_TABS = [['#/plc', 'PLC'], ['#/idu', '통합교과 단원'], ['#/projects', '공동체 프로젝트'], ['#/analysis', '학생 분석'], ['#/service', '봉사'], ['#/checklist', '운영 점검'], ['#/docs', '운영 문서']];
@@ -190,7 +190,7 @@ export async function mountProjects(root) {
 
 // ── 학생 분석 (총괄평가 점수로 화면에서만 계산) ──
 export async function mountAnalysis(root) {
-  const q = hashQuery(), y = year();
+  const q = hashQuery(), y = year(), sem = curSem();   // 0 = 모든 학기
   const [units, classes, homes] = await Promise.all([api.units(), assess.classes(), assess.myHomerooms(y).catch(() => [])]);
   const mySubj = [...new Set(units.filter((u) => u.mine && Number(u.year) === y).map((u) => u.subject))];
   const scope = q.s || (homes.length ? 'home' : mySubj[0] || '');
@@ -206,7 +206,7 @@ export async function mountAnalysis(root) {
       const students = sheets[0]?.d.students || await assess.roster(y, pick.grade, pick.cls);
       const rows = students.map((st) => {
         const per = { A: [], B: [], C: [], D: [] }; let expected = 0, got = 0; const missing = new Set();
-        for (const { s, d } of sheets) for (const t of d.tasks.filter((t) => (t.kind || '총괄평가') === '총괄평가').sort((a, b) => String(a.start).localeCompare(String(b.start)))) for (const c of t.criteria) {
+        for (const { s, d } of sheets) for (const t of d.tasks.filter((t) => (t.kind || '총괄평가') === '총괄평가' && (!sem || taskSem(t) === sem)).sort((a, b) => String(a.start).localeCompare(String(b.start)))) for (const c of t.criteria) {
           expected++; const v = d.scores.find((x) => x.student === st.email && x.task === t.id && x.criterion === c)?.score;
           if (v != null) { got++; per[c].push(v); } else missing.add(`${subj(s)} ${c}`);
         }
@@ -228,8 +228,10 @@ export async function mountAnalysis(root) {
             h('td', { style: 'text-align:left' }, r.flags.map((f) => h('span', { class: 'tag' + (f === '빠진 점수' ? ' gray' : ' warn'), title: f === '빠진 점수' ? r.missing.join(', ') : '' }, f)))))))));
     } catch (e) { body = h('p', { class: 'note warn' }, e.message); }
   }
-  fill(root, subtabs(MYP_TABS, '#/analysis'), head('학생 분석', `${y}학년도 · 총괄평가 점수 기준`),
-    h('div', { class: 'filters', style: 'grid-template-columns: 2fr 1fr' },
+  fill(root, subtabs(MYP_TABS, '#/analysis'), head('학생 분석', `${y}학년도 · ${sem ? semLabel(sem) : '모든 학기'} · 총괄평가 점수 기준`),
+    h('div', { class: 'filters', style: 'grid-template-columns: 140px 2fr 1fr' },
+      h('select', { 'aria-label': '학기', onchange: (e) => { setSem(e.target.value); dispatchEvent(new HashChangeEvent('hashchange')); } },
+        [[0, '모든 학기'], [1, '1학기'], [2, '2학기']].map(([v, l]) => h('option', { value: v, selected: v === sem }, l))),
       h('select', { 'aria-label': '분석 범위', onchange: (e) => go({ s: e.target.value }) },
         homes.length > 0 && h('option', { value: 'home', selected: scope === 'home' }, '담임 반: 모든 과목'),
         mySubj.map((s) => h('option', { value: s, selected: s === scope }, '내 과목: ' + s)), !homes.length && !mySubj.length && h('option', { value: '' }, '내 과목 · 담임 반이 없습니다')),

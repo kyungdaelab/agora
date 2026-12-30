@@ -115,18 +115,27 @@ async function sheetsOf(k, list, out, dir) {
     // 회현 아틀라스: 과목별 최종 단계 · 등급 · 의견 (한 줄에 한 과목), 총괄평가 점수와 공동체 프로젝트는 따로
     const BOUNDS = [[1, 5, 1], [6, 9, 2], [10, 14, 3], [15, 18, 4], [19, 23, 5], [24, 27, 6], [28, 32, 7]];
     const grade = (lv) => { const v = ['A', 'B', 'C', 'D'].map((c) => lv[c]).filter((x) => x != null); if (v.length < 4) return ''; const s = v.reduce((a, b) => a + b, 0); return String((BOUNDS.find(([lo, hi]) => s >= lo && s <= hi) || [0, 0, ''])[2]); };
-    rows.push(['학번', '이름', '과목', 'A', 'B', 'C', 'D', '합계', 'MYP 등급', '과목 의견', '담임 의견']);
-    const sc = [['학번', '이름', '과목', '단원', '총괄평가 과제', '날짜', '기준', '점수', '메모']], pj = [['학번', '이름', '프로젝트', '지도교사', '마감', '진행 상태', '할 일', '메모']];
+    // 학기: 1 · 2 = 그 학기, 0(또는 없음) = 학년 종합 (아틀라스 db/0007)
+    const SEM = { 0: '학년 종합', 1: '1학기', 2: '2학기' }, semOf = (x) => Number(x?.semester) || 0;
+    rows.push(['학번', '이름', '학기', '과목', 'A', 'B', 'C', 'D', '합계', 'MYP 등급', '과목 의견', '담임 의견']);
+    const sc = [['학번', '이름', '학기', '과목', '단원', '총괄평가 과제', '날짜', '기준', '점수', '메모']], pj = [['학번', '이름', '프로젝트', '지도교사', '마감', '진행 상태', '할 일', '메모']];
     for (const s of list) {
-      const home = (s.comments ?? []).find((c) => !c.subject)?.comment ?? '';
-      const subjects = [...new Set([...(s.finals ?? []).map((f) => f.subject), ...(s.comments ?? []).filter((c) => c.subject).map((c) => c.subject)])];
-      if (!subjects.length) rows.push([s.code, s.name, '', '', '', '', '', '', '', '', home]);
-      for (const sub of subjects) {
-        const lv = Object.fromEntries((s.finals ?? []).filter((f) => f.subject === sub).map((f) => [f.criterion, f.level]));
-        const sum = ['A', 'B', 'C', 'D'].reduce((n, c) => n + (lv[c] ?? 0), 0);
-        rows.push([s.code, s.name, sub, ...['A', 'B', 'C', 'D'].map((c) => String(lv[c] ?? '')), String(sum || ''), grade(lv), (s.comments ?? []).find((c) => c.subject === sub)?.comment ?? '', home]);
+      const keys = [...new Set([...(s.finals ?? []).map((f) => `${semOf(f)}|${f.subject}`), ...(s.comments ?? []).map((c) => `${semOf(c)}|${c.subject}`)])]
+        .map((k) => { const i = k.indexOf('|'); return [Number(k.slice(0, i)), k.slice(i + 1)]; })
+        .sort((a, b) => (a[0] || 9) - (b[0] || 9) || a[1].localeCompare(b[1]));
+      const sems = [...new Set(keys.map(([m]) => m))];
+      if (!keys.length) rows.push([s.code, s.name, '', '', '', '', '', '', '', '', '', '']);
+      for (const m of sems) {
+        const home = (s.comments ?? []).find((c) => !c.subject && semOf(c) === m)?.comment ?? '';
+        const subs = keys.filter(([k, sub]) => k === m && sub).map(([, sub]) => sub);
+        if (!subs.length) rows.push([s.code, s.name, SEM[m], '', '', '', '', '', '', '', '', home]);
+        for (const sub of subs) {
+          const lv = Object.fromEntries((s.finals ?? []).filter((f) => f.subject === sub && semOf(f) === m).map((f) => [f.criterion, f.level]));
+          const sum = ['A', 'B', 'C', 'D'].reduce((n, c) => n + (lv[c] ?? 0), 0);
+          rows.push([s.code, s.name, SEM[m], sub, ...['A', 'B', 'C', 'D'].map((c) => String(lv[c] ?? '')), String(sum || ''), grade(lv), (s.comments ?? []).find((c) => c.subject === sub && semOf(c) === m)?.comment ?? '', home]);
+        }
       }
-      for (const x of s.scores ?? []) sc.push([s.code, s.name, x.subject, x.unit, x.task, day(x.date), x.criterion, String(x.score), x.note ?? '']);
+      for (const x of s.scores ?? []) sc.push([s.code, s.name, SEM[semOf(x)] ?? '', x.subject, x.unit, x.task, day(x.date), x.criterion, String(x.score), x.note ?? '']);
       for (const p of s.projects ?? []) pj.push([s.code, s.name, p.title ?? '', p.supervisor ?? '', day(p.due), p.status ?? '', (p.todos ?? []).map((d) => (d.done ? '[완료] ' : '[ ] ') + d.text).join('\n'), p.notes ?? '']);
     }
     out[`${dir}/총괄평가_점수.xlsx`] = new Uint8Array(await (await makeXlsx(sc, sc[0].map(() => 16))).arrayBuffer());

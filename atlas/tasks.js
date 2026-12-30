@@ -10,7 +10,7 @@ import { api } from './api.js';
 import { assess } from './assess-api.js';
 import { SCHOOL } from './school.js';
 import { normalize } from './planner-schema.js';
-import { CRITERIA, BANDS, BRIEF, CUSTOM_START, gradeNum, gradeLabel, criterionTitle, strandsFor, fmtDay } from './assess-schema.js';
+import { semOfDate, semLabel, taskSem, CRITERIA, BANDS, BRIEF, CUSTOM_START, gradeNum, gradeLabel, criterionTitle, strandsFor, fmtDay } from './assess-schema.js';
 import { aiAssist, unitContext } from './ai-assist.js';
 
 export const ASSESS_TABS = [['#/tasks', '평가 과제'], ['#/scores', '점수 입력'], ['#/std', '내부 표준화']];
@@ -34,7 +34,7 @@ export async function mountTasks(root) {
   };
   const card = (t) => h('a', { class: 'task-card', href: '#/task/' + t.id },
     h('div', {}, h('span', { class: 'tag' + (t.kind === '총괄평가' ? '' : ' gray') }, t.kind), ' ', h('b', {}, t.title)),
-    h('p', { class: 'muted small' }, [t.start ? `${fmtDay(t.start)} ~ ${fmtDay(t.end)}` : '기간 미정', `기준 ${t.criteria.join(' · ')}`, t.grades.map((g) => g + '학년').join(', ') || '학년 미정',
+    h('p', { class: 'muted small' }, [taskSem(t) ? semLabel(taskSem(t)) : '학기 미정', t.start ? `${fmtDay(t.start)} ~ ${fmtDay(t.end)}` : '기간 미정', `기준 ${t.criteria.join(' · ')}`, t.grades.map((g) => g + '학년').join(', ') || '학년 미정',
       Object.keys(t.tsc || {}).length ? 'TSC 있음' : 'TSC 없음'].join(' · ')),
     !t.mine && h('p', { class: 'muted small' }, `${t.subject} · ${t.ownerName || ''}${t.canScore ? ' · 함께 점수 입력' : ''}`));
   fill(root,
@@ -67,6 +67,8 @@ export async function mountTask(root, id, me) {
   const teachers = await assess.teachers().catch(() => []);
   const ro = !isNew && !t.mine;
   const summative = t.kind === '총괄평가';
+  // 저장된 학기가 날짜로 정해지는 학기와 다를 때만 "선생님이 고른 학기"로 본다 (같으면 날짜로 자동)
+  t.semesterPick = t.semester && Number(t.semester) !== semOfDate(t.start) ? Number(t.semester) : null;
   let tab = sessionStorage.getItem('at_task_tab') || 'basic', dirty = false, aiBox = null;
   if (isNew) tab = 'basic';
   const setTab = (k) => { tab = k; sessionStorage.setItem('at_task_tab', k); aiBox = null; draw(); scrollTo(0, 0); };
@@ -76,7 +78,7 @@ export async function mountTask(root, id, me) {
 
   async function save(btn) {
     await run(btn, async () => {
-      const nid = await assess.saveTask({ id: t.id, unitId: t.unitId, title: t.title, kind: t.kind, criteria: t.criteria, grades: t.grades, start: t.start, end: t.end, shared: t.shared, brief: t.brief, tsc: t.tsc });
+      const nid = await assess.saveTask({ id: t.id, unitId: t.unitId, title: t.title, kind: t.kind, criteria: t.criteria, grades: t.grades, start: t.start, end: t.end, semester: t.semesterPick || null, shared: t.shared, brief: t.brief, tsc: t.tsc });
       dirty = false;
       if (!t.id) { t.id = nid; history.replaceState(null, '', '#/task/' + nid); }
       const m = root.querySelector('.saved-msg'); if (m) { m.textContent = '저장했습니다'; setTimeout(() => { m.textContent = ''; }, 2500); }
@@ -105,7 +107,12 @@ export async function mountTask(root, id, me) {
             h('div', { class: 'chips' }, [1, 2, 3].map((g) => h('label', { class: 'chip' + (t.grades.includes(g) ? ' on' : '') }, h('input', { type: 'checkbox', checked: t.grades.includes(g), disabled: ro,
               onchange: (e) => { t.grades = e.target.checked ? [...t.grades, g].sort() : t.grades.filter((x) => x !== g); e.target.parentElement.classList.toggle('on', e.target.checked); touch(); } }), gradeLabel(g))))),
           h('div', { class: 'field' }, h('label', { class: 'f-label' }, '평가 시작일'), h('input', { type: 'date', value: t.start || '', disabled: ro, oninput: (e) => { t.start = e.target.value; touch(); } })),
-          h('div', { class: 'field' }, h('label', { class: 'f-label' }, '평가 종료일'), h('input', { type: 'date', value: t.end || '', disabled: ro, oninput: (e) => { t.end = e.target.value; touch(); } })))),
+          h('div', { class: 'field' }, h('label', { class: 'f-label' }, '평가 종료일'), h('input', { type: 'date', value: t.end || '', disabled: ro, oninput: (e) => { t.end = e.target.value; touch(); } })),
+          h('div', { class: 'field' }, h('label', { class: 'f-label' }, '학기'),
+            h('select', { disabled: ro, onchange: (e) => { t.semesterPick = Number(e.target.value) || null; touch(); draw(); } },
+              h('option', { value: '', selected: !t.semesterPick }, `날짜로 자동 (${semOfDate(t.start) ? semLabel(semOfDate(t.start)) : '시작일을 넣으면 정해짐'})`),
+              [1, 2].map((n) => h('option', { value: n, selected: t.semesterPick === n }, semLabel(n)))),
+            h('p', { class: 'muted small' }, '성적은 학기별로 냅니다. 3~8월은 1학기, 9~2월은 2학기로 저절로 정하고, 다르면 여기서 바꿉니다.')))),
       h('fieldset', { class: 'group' }, h('legend', {}, '평가 기준 ', h('b', { class: 'req' }, '*')), h('div', { class: 'objs two' }, CRITERIA.map(crit))),
       h('fieldset', { class: 'group' }, h('legend', {}, '점수를 함께 입력할 선생님'),
         h('p', { class: 'muted small' }, '고른 선생님은 이 과제의 점수를 입력할 수 있습니다. 과제를 고치거나 지울 수는 없습니다.'),

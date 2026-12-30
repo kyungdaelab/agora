@@ -71,3 +71,12 @@ export const levelTone = (v) => (v === '' || v == null ? '' : v <= 2 ? 't1' : v 
 // 날짜 도우미
 export const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const fmtDay = (s) => { if (!s) return ''; const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}`; };
+
+// ── 학기 ── 1 = 1학기(3~8월), 2 = 2학기(9~2월), 0 = 학년 종합(1년 전체)
+export const SEMS = [[1, '1학기'], [2, '2학기'], [0, '학년 종합']];
+export const semLabel = (s) => (SEMS.find(([k]) => k === Number(s)) || [0, '학년 종합'])[1];
+export const semOfDate = (s) => { if (!s) return null; const m = Number(String(s).slice(5, 7)); return m >= 3 && m <= 8 ? 1 : 2; };
+export const taskSem = (t) => Number(t?.semester) || semOfDate(t?.start) || 0;
+// 화면마다 같은 학기를 기억한다 (처음에는 오늘 날짜의 학기)
+export const curSem = (allowAll = true) => { const v = sessionStorage.getItem('at_sem'); const n = v == null ? semOfDate(ymd(new Date())) : Number(v); return !allowAll && n === 0 ? 0 : n; };
+export const setSem = (v) => sessionStorage.setItem('at_sem', String(v));

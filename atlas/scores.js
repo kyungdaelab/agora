@@ -5,7 +5,7 @@ import { h, run, fill, subtabs, hashQuery, download } from './dom.js';
 import { sure, tell } from './ask.js';
 import { assess } from './assess-api.js';
 import { SCHOOL } from './school.js';
-import { criterionTitle, levelTone, classLabel, fmtDay } from './assess-schema.js';
+import { criterionTitle, levelTone, classLabel, fmtDay, curSem, setSem, taskSem, semLabel } from './assess-schema.js';
 import { ASSESS_TABS } from './tasks.js';
 
 const year = () => Number(sessionStorage.getItem('at_year') || SCHOOL.currentYear);
@@ -13,7 +13,8 @@ const year = () => Number(sessionStorage.getItem('at_year') || SCHOOL.currentYea
 export async function mountScores(root) {
   const q = hashQuery(), y = year();
   const [tasks, classes] = await Promise.all([assess.tasks(y), assess.classes()]);
-  const mine = tasks.filter((t) => t.canScore && t.kind === '총괄평가');
+  const sem = curSem();   // 0 = 모든 학기
+  const mine = tasks.filter((t) => t.canScore && t.kind === '총괄평가' && (!sem || taskSem(t) === sem || t.id === q.task));
   const task = mine.find((t) => t.id === q.task) || mine[0];
   const cls = task ? classes.filter((c) => task.grades.includes(Number(c.grade))).sort((a, b) => a.grade - b.grade || String(a.cls).localeCompare(String(b.cls), 'ko', { numeric: true })) : [];
   const pick = cls.find((c) => String(c.grade) === q.g && String(c.cls) === q.c) || cls[0];
@@ -56,11 +57,14 @@ export async function mountScores(root) {
         task && h('p', { class: 'muted small' }, `${task.subject} · ${task.unitTitle} · ${task.kind}${task.start ? ` · ${fmtDay(task.start)} ~ ${fmtDay(task.end)}` : ''}`)),
         task && h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost small', onclick: csv }, 'CSV 내려받기'), h('button', { type: 'button', class: 'btn ghost small', onclick: () => print() }, '평가표 인쇄'),
           h('button', { type: 'button', class: 'btn small', onclick: (e) => saveAll(e.currentTarget) }, `저장${changed.size ? ` (${changed.size})` : ''}`), h('span', { class: 'saved-msg', role: 'status' }))),
-      !task ? h('p', { class: 'note' }, '내가 만들었거나 함께 입력하도록 공유받은 총괄평가 과제가 없습니다. ', h('a', { href: '#/tasks' }, '평가 과제 만들기'))
+      !task ? h('p', { class: 'note' }, `${sem ? semLabel(sem) + '에 ' : ''}내가 만들었거나 함께 입력하도록 공유받은 총괄평가 과제가 없습니다. `, h('a', { href: '#/tasks' }, '평가 과제 만들기'),
+          sem ? h('button', { type: 'button', class: 'link', style: 'margin-left:10px', onclick: () => { setSem(0); go({ task: '', g: '', c: '' }); } }, '모든 학기 보기') : null)
       : h('div', {},
-        h('div', { class: 'filters no-print', style: 'grid-template-columns: 2fr 1fr' },
+        h('div', { class: 'filters no-print', style: 'grid-template-columns: 140px 2fr 1fr' },
+          h('select', { 'aria-label': '학기', onchange: (e) => { setSem(e.target.value); go({ task: '', g: '', c: '' }); } },
+            [[0, '모든 학기'], [1, '1학기'], [2, '2학기']].map(([v, l]) => h('option', { value: v, selected: v === sem }, l))),
           h('select', { 'aria-label': '평가 과제', onchange: (e) => { if (changed.size && !sure('저장하지 않은 점수가 있습니다. 그래도 다른 과제로 갈까요?')) { e.target.value = task.id; return; } go({ task: e.target.value, g: '', c: '' }); } },
-            mine.map((t) => h('option', { value: t.id, selected: t.id === task.id }, `${t.title} (${t.subject} · ${t.kind})`))),
+            mine.map((t) => h('option', { value: t.id, selected: t.id === task.id }, `${t.title} (${t.subject} · ${semLabel(taskSem(t))})`))),
           h('select', { 'aria-label': '반', onchange: (e) => { const [g, c] = e.target.value.split('|'); go({ g, c }); } },
             cls.length ? cls.map((c) => h('option', { value: `${c.grade}|${c.cls}`, selected: c === pick }, classLabel(c.grade, c.cls))) : h('option', {}, '이 학년의 반이 없습니다'))),
         !task.grades.length && h('p', { class: 'note warn' }, '이 과제에 "점수를 입력할 학년"이 없습니다. 평가 과제의 기본 정보에서 학년을 골라 주세요.'),

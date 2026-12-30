@@ -6,12 +6,13 @@
 //   roster(year, grade, cls) → [{ email, code, name, num }]
 //   scores(taskId, grade, cls) → [{ student, criterion, score, note }]   saveScores(taskId, rows)
 //   sheet(year, subject, grade, cls) → { students, tasks, scores, finals, comments, canEdit }
-//   saveFinals(year, subject, rows) · saveComment(year, subject, student, comment)   (subject '' = 담임 의견)
+//   saveFinals(year, semester, subject, rows) · saveComment(year, semester, subject, student, comment)   (semester 1 · 2 · 0=학년 종합, subject '' = 담임 의견)
 //   classReport(year, grade, cls) → { students, finals, comments }
 //   myHomerooms(year) → [{ grade, cls }]   homerooms(year) · setHomeroom(teacherId, year, grade, cls, on)   (관리자)
 //   stdList(year) · std(id) · saveStd(s) · deleteStd(id) · saveSample(x) · deleteSample(id) · saveStdScore(sampleId, score, rationale)
 import { DEMO, rpc, api } from './api.js';
 import { DEMO_ME } from './demo-data.js';
+import { semOfDate } from './assess-schema.js';
 
 // ───────── 연습 모드 ─────────
 const KEY = 'at_assess_demo_v1';
@@ -44,7 +45,7 @@ async function units() { return (await api.units()); }
 async function unitOf(id) { return (await units()).find((u) => u.id === id); }
 async function taskJson(t) {
   const u = await unitOf(t.unitId) || {};
-  return { ...t, unitTitle: u.title, subject: u.subject, unitGrade: u.grade, year: u.year, ownerName: u.ownerName, mine: t.owner === DEMO_ME.id, canScore: t.owner === DEMO_ME.id || t.shared.includes(DEMO_ME.id) };
+  return { ...t, semester: Number(t.semester) || semOfDate(t.start) || null, unitTitle: u.title, subject: u.subject, unitGrade: u.grade, year: u.year, ownerName: u.ownerName, mine: t.owner === DEMO_ME.id, canScore: t.owner === DEMO_ME.id || t.shared.includes(DEMO_ME.id) };
 }
 const inClass = (s, g, c) => s.roster.filter((r) => r.grade === Number(g) && r.cls === String(c)).map((r) => r.email);
 
@@ -56,7 +57,7 @@ const demo = {
     if (!String(t.title || '').trim()) throw new Error('과제 제목을 적어 주세요');
     if (!t.criteria?.length) throw new Error('평가 기준을 하나 이상 골라 주세요');
     const s = load(), row = { id: t.id || uid(), unitId: t.unitId, owner: DEMO_ME.id, title: t.title.trim(), kind: t.kind, criteria: [...t.criteria].sort(), grades: t.grades || [],
-      start: t.start || '', end: t.end || t.start || '', shared: t.shared || [], brief: t.brief || {}, tsc: t.tsc || {} };
+      start: t.start || '', end: t.end || t.start || '', semester: [1, 2].includes(Number(t.semester)) ? Number(t.semester) : semOfDate(t.start), shared: t.shared || [], brief: t.brief || {}, tsc: t.tsc || {} };
     const i = s.tasks.findIndex((x) => x.id === row.id);
     if (i >= 0) { if (s.tasks[i].owner !== DEMO_ME.id) throw new Error('내가 만든 과제만 고칠 수 있습니다'); s.tasks[i] = row; } else s.tasks.push(row);
     save(s); return row.id;
@@ -81,27 +82,27 @@ const demo = {
     for (const t of s.tasks) { const j = await taskJson(t); if (Number(j.year) === Number(year) && j.subject === subject && t.grades.includes(Number(g))) tasks.push(j); }
     tasks.sort((a, b) => String(a.start).localeCompare(String(b.start)));
     const ids = tasks.map((t) => t.id);
-    return { students: await demo.roster(year, g, c), tasks: tasks.map(({ id, title, kind, criteria, start, end, unitTitle }) => ({ id, title, kind, criteria, start, end, unitTitle })),
+    return { students: await demo.roster(year, g, c), tasks: tasks.map(({ id, title, kind, criteria, start, end, semester, unitTitle }) => ({ id, title, kind, criteria, start, end, semester, unitTitle })),
       scores: s.scores.filter((x) => ids.includes(x.task) && who.includes(x.student)),
-      finals: s.finals.filter((f) => f.year === Number(year) && f.subject === subject && who.includes(f.student)),
-      comments: s.comments.filter((x) => x.year === Number(year) && x.subject === subject && who.includes(x.student)), canEdit: true };
+      finals: s.finals.filter((f) => f.year === Number(year) && f.subject === subject && who.includes(f.student)).map((f) => ({ ...f, semester: f.semester ?? 0 })),
+      comments: s.comments.filter((x) => x.year === Number(year) && x.subject === subject && who.includes(x.student)).map((x) => ({ ...x, semester: x.semester ?? 0 })), canEdit: true };
   },
-  async saveFinals(year, subject, rows) {
-    const s = load();
+  async saveFinals(year, semester, subject, rows) {
+    const s = load(), sem = Number(semester) || 0;
     for (const r of rows) {
-      s.finals = s.finals.filter((f) => !(f.year === Number(year) && f.subject === subject && f.student === r.student && f.criterion === r.criterion));
-      if (r.level !== '' && r.level != null) s.finals.push({ year: Number(year), subject, student: r.student, criterion: r.criterion, level: Number(r.level) });
+      s.finals = s.finals.filter((f) => !(f.year === Number(year) && (f.semester ?? 0) === sem && f.subject === subject && f.student === r.student && f.criterion === r.criterion));
+      if (r.level !== '' && r.level != null) s.finals.push({ year: Number(year), semester: sem, subject, student: r.student, criterion: r.criterion, level: Number(r.level) });
     }
     save(s); return rows.length;
   },
-  async saveComment(year, subject, student, comment) {
-    const s = load(); s.comments = s.comments.filter((x) => !(x.year === Number(year) && x.subject === subject && x.student === student));
-    s.comments.push({ year: Number(year), subject, student, comment }); save(s);
-  },
-  async classReport(year, g, c) {
+  async saveComment(year, semester, subject, student, comment) {
+    const s = load(), sem = Number(semester) || 0; s.comments = s.comments.filter((x) => !(x.year === Number(year) && (x.semester ?? 0) === sem && x.subject === subject && x.student === student));
+    s.comments.push({ year: Number(year), semester: sem, subject, student, comment }); save(s);
+  },  async classReport(year, g, c) {
     const s = load(), who = inClass(s, g, c);
     if (!s.homerooms.some((h) => h.teacher === DEMO_ME.id && h.year === Number(year) && h.grade === Number(g) && h.cls === String(c))) throw new Error('종합 성적표는 그 반 담임 선생님과 관리자만 볼 수 있습니다');
-    return { students: await demo.roster(year, g, c), finals: s.finals.filter((f) => f.year === Number(year) && who.includes(f.student)), comments: s.comments.filter((x) => x.year === Number(year) && who.includes(x.student)) };
+    return { students: await demo.roster(year, g, c), finals: s.finals.filter((f) => f.year === Number(year) && who.includes(f.student)).map((f) => ({ ...f, semester: f.semester ?? 0 })),
+      comments: s.comments.filter((x) => x.year === Number(year) && who.includes(x.student)).map((x) => ({ ...x, semester: x.semester ?? 0 })) };
   },
   async myHomerooms(year) { return load().homerooms.filter((h) => h.teacher === DEMO_ME.id && h.year === Number(year)).map(({ grade, cls }) => ({ grade, cls })); },
   async homerooms(year) { return load().homerooms.filter((x) => x.year === Number(year)).map((x) => ({ ...x, name: TEACHERS.find((t) => t.id === x.teacher)?.name || '' })); },
@@ -149,8 +150,8 @@ const real = {
   scores: (taskId, g, c) => rpc('at_scores', { p_task: taskId, p_grade: Number(g), p_cls: String(c) }),
   saveScores: (taskId, rows) => rpc('at_scores_save', { p_task: taskId, p_rows: rows }),
   sheet: (year, subject, g, c) => rpc('at_subject_sheet', { p_year: Number(year), p_subject: subject, p_grade: Number(g), p_cls: String(c) }),
-  saveFinals: (year, subject, rows) => rpc('at_finals_save', { p_year: Number(year), p_subject: subject, p_rows: rows }),
-  saveComment: (year, subject, student, comment) => rpc('at_comment_save', { p_year: Number(year), p_subject: subject, p_student: student, p_comment: comment }),
+  saveFinals: (year, semester, subject, rows) => rpc('at_finals_save', { p_year: Number(year), p_semester: Number(semester) || 0, p_subject: subject, p_rows: rows }),
+  saveComment: (year, semester, subject, student, comment) => rpc('at_comment_save', { p_year: Number(year), p_semester: Number(semester) || 0, p_subject: subject, p_student: student, p_comment: comment }),
   classReport: (year, g, c) => rpc('at_class_report', { p_year: Number(year), p_grade: Number(g), p_cls: String(c) }),
   myHomerooms: (year) => rpc('at_my_homerooms', { p_year: Number(year) }),
   homerooms: (year) => rpc('at_homerooms', { p_year: Number(year) }),
