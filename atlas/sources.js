@@ -7,7 +7,7 @@ import { api, DEMO } from './api.js';
 
 const KIND = { doc: '구글 문서', sheet: '구글 시트', slides: '구글 슬라이드', file: '글 파일', text: '붙여 넣은 글' };
 
-export async function mountSources(root) {
+export async function mountSources(root, me) {
   // 구글에서 돌아왔으면 연결을 먼저 마무리한다
   let notice = '';
   try { const r = await api.googleFinish(); if (r) notice = `구글 드라이브(${r.email})를 연결했습니다. 이제 [드라이브에서 고르기]로 자료를 가져오세요.`; }
@@ -55,21 +55,32 @@ export async function mountSources(root) {
           h('li', {}, '[AI 가 읽는 글 보기]로 실제로 보내는 글을 언제든 확인할 수 있습니다.'))));
   }
 
+  // AI 열쇠: 학교 공용 열쇠(총 관리자가 넣음)를 모두가 기본으로 쓰고, 원하는 선생님만 본인 열쇠로 바꾼다
   function keyCard(st) {
     const err = h('p', { class: 'err', role: 'alert' });
-    const input = h('input', { type: 'password', autocomplete: 'off', placeholder: 'AIza… 또는 AQ.… 로 시작하는 열쇠', 'aria-label': 'Gemini API 열쇠' });
-    const state = st.myKey ? '내 열쇠를 씁니다' : st.serverKey ? '학교 공용 열쇠를 씁니다 (관리자가 넣어 둔 것)' : '아직 없습니다. 열쇠가 있어야 AI 자동 채우기를 쓸 수 있습니다';
+    const keyInput = (label) => h('input', { type: 'password', autocomplete: 'off', placeholder: 'AIza… 또는 AQ.… 로 시작하는 열쇠', 'aria-label': label });
+    const using = st.myKey ? ['내 열쇠', '본인이 넣은 열쇠로 AI 를 씁니다'] : st.serverKey ? ['학교 공용 열쇠', '관리자가 넣어 둔 열쇠로 AI 를 씁니다. 따로 할 일은 없습니다'] : ['없음', '학교 공용 열쇠가 아직 없습니다. 관리자에게 알려 주세요'];
+    const school = keyInput('학교 공용 Gemini 열쇠'), mine = keyInput('내 Gemini 열쇠');
     return h('section', { class: 'card' },
       h('h2', {}, 'AI 열쇠 (Google AI Studio · Gemini)'),
-      h('p', {}, h('b', {}, state)),
-      h('p', { class: 'muted small' }, 'aistudio.google.com 에서 만든 본인의 Gemini API 열쇠를 여기에만 넣으세요(메신저 · 메일 · AI 대화창에 붙여 넣지 마세요). 서버에 저장되고 다시 화면에 보이지 않습니다. 무료 등급은 구글이 보낸 글을 서비스 개선에 쓸 수 있으니 학생 정보가 든 자료는 연결하지 마세요.'),
-      input,
-      h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'btn small', onclick: (e) => run(e.currentTarget, async () => { await api.setAiKey(input.value); input.value = ''; draw(); }, err) }, '열쇠 저장'),
-        st.myKey && h('button', { type: 'button', class: 'btn danger small', onclick: (e) => { if (sure('저장한 내 열쇠를 지울까요?')) run(e.currentTarget, async () => { await api.clearAiKey(); draw(); }, err); } }, '내 열쇠 지우기')),
+      h('div', { class: 'key-now' + (using[0] === '없음' ? ' none' : '') }, h('span', {}, '지금 쓰는 열쇠'), h('b', {}, using[0]), h('small', {}, using[1])),
+      me?.admin && h('div', { class: 'key-box' },
+        h('h3', {}, '학교 공용 열쇠 (총 관리자)'),
+        h('p', { class: 'muted small' }, st.schoolKey ? '들어 있습니다. 바꾸려면 새 열쇠를 넣고 저장하세요.' : st.serverKey ? 'Supabase 비밀 값(GEMINI_API_KEY)에 예비 열쇠가 있습니다. 여기에 넣으면 이 열쇠를 먼저 씁니다.' : '아직 없습니다. aistudio.google.com 에서 만든 열쇠를 넣으세요.'),
+        school,
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn small', onclick: (e) => run(e.currentTarget, async () => { await api.setSchoolKey(school.value); school.value = ''; draw(); }, err) }, '학교 열쇠 저장'),
+          st.schoolKey && h('button', { type: 'button', class: 'btn danger small', onclick: (e) => { if (sure('학교 공용 열쇠를 지울까요? 본인 열쇠가 없는 선생님은 AI 를 쓸 수 없게 됩니다.')) run(e.currentTarget, async () => { await api.clearSchoolKey(); draw(); }, err); } }, '지우기'))),
+      h('details', { class: 'key-box', open: st.myKey || null },
+        h('summary', {}, h('b', {}, '내 열쇠 따로 쓰기 (선택)')),
+        h('p', { class: 'muted small' }, '학교 열쇠 대신 본인 열쇠를 쓰고 싶을 때만 넣습니다. 지우면 다시 학교 공용 열쇠를 씁니다.'),
+        mine,
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn ghost small', onclick: (e) => run(e.currentTarget, async () => { await api.setAiKey(mine.value); mine.value = ''; draw(); }, err) }, '내 열쇠 저장'),
+          st.myKey && h('button', { type: 'button', class: 'btn danger small', onclick: (e) => { if (sure('내 열쇠를 지우고 학교 공용 열쇠로 돌아갈까요?')) run(e.currentTarget, async () => { await api.clearAiKey(); draw(); }, err); } }, '내 열쇠 지우기 (학교 열쇠로)'))),
+      h('p', { class: 'muted small', style: 'margin-top:10px' }, '열쇠는 이 칸에만 넣으세요(메신저 · 메일 · AI 대화창 금지). 서버에만 저장되고 다시 보이지 않습니다. 무료 등급은 구글이 보낸 글을 서비스 개선에 쓸 수 있으니 학생 정보가 든 자료는 연결하지 마세요.'),
       err);
   }
-
   function pasteCard() {
     const err = h('p', { class: 'err', role: 'alert' });
     const title = h('input', { type: 'text', maxLength: 120, placeholder: '자료 이름 (예: 2027 미술과 협의 메모)', 'aria-label': '자료 이름' });

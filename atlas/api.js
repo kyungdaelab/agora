@@ -14,6 +14,7 @@
 //   status()                     → { google: { email } | null, myKey: bool, serverKey: bool }
 //   googleConnect() · googleDisconnect() · googleFinish()   (구글 드라이브 연결: drive.file 권한)
 //   pickerToken()                → { token, key, appId }  (드라이브에서 고르기 창용, 잠깐 쓰는 열쇠)
+//   setSchoolKey(key) · clearSchoolKey()   (총 관리자: 학교 공용 열쇠. 모든 선생님이 기본으로 씀)
 //   setAiKey(key) · clearAiKey() (선생님 본인의 Gemini API 열쇠. 서버에만 저장, 다시 보여 주지 않음)
 //   fill({ unit, fields, sourceIds, note, context }) → { values: { 칸: 값 }, model }   (context: 앞 단계에서 이어받은 단원 · 과제 내용, 학생 정보 없음)
 import { SUPABASE_URL, SUPABASE_KEY, ALLOWED_DOMAIN, AI_FUNCTION } from './config.js';
@@ -79,13 +80,15 @@ const demo = {
   },
   async refreshSource(id) { const x = load().sources.find((s) => s.id === id); if (x?.googleId) await demo.importFiles([{ id: x.googleId }]); },
   async deleteSource(id) { const s = load(); s.sources = s.sources.filter((x) => x.id !== id); save(s); },
-  async status() { const s = load(); return { google: s.google, myKey: s.myKey, serverKey: false, demo: true }; },
+  async status() { const s = load(); return { google: s.google, myKey: s.myKey, schoolKey: !!s.schoolKey, serverKey: !!s.schoolKey, demo: true }; },
   async googleConnect() { await wait(300); const s = load(); s.google = { email: 'example@gmail.com' }; save(s); },
   async googleFinish() { return null; },
   async googleDisconnect() { const s = load(); s.google = null; save(s); },
   async pickerToken() { return { demo: true, files: DEMO_DRIVE.map(({ id, kind, title }) => ({ id, kind, title })) }; },
   async setAiKey(key) { if (!/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/.test(String(key).trim())) throw new Error('Gemini API 열쇠 모양이 아닙니다. aistudio.google.com 에서 만든 열쇠(AIza… 또는 AQ.… 로 시작)를 그대로 붙여 넣어 주세요'); const s = load(); s.myKey = true; save(s); },
   async clearAiKey() { const s = load(); s.myKey = false; save(s); },
+  async setSchoolKey(key) { if (!(await demo.me()).admin) throw new Error('총 관리자만 학교 공용 열쇠를 넣을 수 있습니다'); if (!/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/.test(String(key).trim())) throw new Error('Gemini API 열쇠 모양이 아닙니다 (AIza… 또는 AQ.… 로 시작)'); const s = load(); s.schoolKey = true; save(s); },
+  async clearSchoolKey() { const s = load(); s.schoolKey = false; save(s); },
   async fill({ unit, fields, sourceIds, context = '' }) {
     const s = load(), srcs = s.sources.filter((x) => (sourceIds || []).includes(x.id));
     if (!srcs.length && !String(context).trim()) throw new Error('AI 가 읽을 자료를 하나 이상 골라 주세요');
@@ -156,6 +159,8 @@ const real = {
   pickerToken: () => fn('picker'),
   setAiKey: (key) => rpc('at_ai_key_set', { p_key: String(key).trim() }),
   clearAiKey: () => rpc('at_ai_key_clear'),
+  setSchoolKey: (key) => rpc('at_school_key_set', { p_key: String(key).trim() }),
+  clearSchoolKey: () => rpc('at_school_key_clear'),
   fill: ({ unit, fields, sourceIds, note, context }) => fn('fill', { unit, fields, source_ids: sourceIds || [], note, context: context || '' }),
 };
 

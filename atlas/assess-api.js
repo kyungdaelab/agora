@@ -104,8 +104,8 @@ const demo = {
     return { students: await demo.roster(year, g, c), finals: s.finals.filter((f) => f.year === Number(year) && who.includes(f.student)), comments: s.comments.filter((x) => x.year === Number(year) && who.includes(x.student)) };
   },
   async myHomerooms(year) { return load().homerooms.filter((h) => h.teacher === DEMO_ME.id && h.year === Number(year)).map(({ grade, cls }) => ({ grade, cls })); },
-  async homerooms() { throw new Error('관리자만 볼 수 있습니다 (연습 모드에서는 관리 화면이 없습니다)'); },
-  async setHomeroom() { throw new Error('관리자만 담임을 정할 수 있습니다'); },
+  async homerooms(year) { return load().homerooms.filter((x) => x.year === Number(year)).map((x) => ({ ...x, name: TEACHERS.find((t) => t.id === x.teacher)?.name || '' })); },
+  async setHomeroom(teacher, year, g, c, on) { const s = load(); s.homerooms = s.homerooms.filter((x) => !(x.teacher === teacher && x.year === Number(year) && x.grade === Number(g) && x.cls === String(c))); if (on) s.homerooms.push({ teacher, year: Number(year), grade: Number(g), cls: String(c) }); save(s); },
   async stdList() {
     const s = load(), out = [];
     for (const x of s.std) { const t = s.tasks.find((k) => k.id === x.taskId); const j = t ? await taskJson(t) : {}; out.push({ ...x, taskTitle: j.title || '', subject: j.subject || '', mine: true, samples: s.samples.filter((m) => m.sessionId === x.id).length }); }

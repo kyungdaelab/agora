@@ -264,3 +264,11 @@ dialog.ask::backdrop { background: rgba(20,20,18,.4); }
   .table-wrap, .tsc-wrap { overflow: visible; border: 0; }
   .score-table select.lv { -webkit-appearance: none; appearance: none; border: 0; background: none; width: auto; }
 }
+/* AI 열쇠 칸 */
+.key-now { display: grid; gap: 2px; background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; }
+.key-now span { font-size: 12.5px; color: var(--sub); } .key-now b { font-size: 18px; color: var(--accent); } .key-now small { color: var(--sub); }
+.key-now.none { background: #fdecea; } .key-now.none b { color: var(--danger); }
+.key-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+.key-box h3 { font-size: 15px; margin-bottom: 4px; }
+.key-box summary { cursor: pointer; }
+.key-box input { margin-top: 8px; }

@@ -120,7 +120,7 @@ async function draw() {
       await mountPlanner(document.getElementById('page'), unit[1], me);
     } else if (hash === '#/sources') {
       app.replaceChildren(...frame(me, h('div', { id: 'page' })).filter(Boolean));
-      await mountSources(document.getElementById('page'));
+      await mountSources(document.getElementById('page'), me);
     } else if (path === '#/units') {
       app.replaceChildren(...(await listView(me)).filter(Boolean));
     } else {
