@@ -10,8 +10,10 @@ import { SCHOOL, subjectGroup, globalContexts, atlCategories, relatedFor } from 
 import { FIELDS, normalize, filled } from './planner-schema.js';
 import { CRITERIA, BANDS, BRIEF, criterionTitle, taskStrands, strandName, gradeNum, fmtDay } from './assess-schema.js';
 import { aiAssist } from './ai-assist.js';
+import { atlFocusView, focusFor } from './plan.js';
+import { plans } from './plan-api.js';
 
-export const CURR_TABS = [['#/overview', '교육과정 개요'], ['#/analytics', '교육과정 분석'], ['#/unit-mgmt', '단원 관리'], ['#/archive', '교육과정 자료집']];
+export const CURR_TABS = [['#/plan', '학기 가계획'], ['#/overview', '교육과정 개요'], ['#/analytics', '교육과정 분석'], ['#/unit-mgmt', '단원 관리'], ['#/archive', '교육과정 자료집']];
 const f = JSON.parse(sessionStorage.getItem('at_curr') || 'null') ?? { year: SCHOOL.currentYear, group: '', grade: '', subject: '', author: '', entry: SCHOOL.currentYear - 2 };
 const keep = () => sessionStorage.setItem('at_curr', JSON.stringify(f));
 const GROUPS = [...new Set(SCHOOL.subjects.map(subjectGroup))];
@@ -37,9 +39,13 @@ const countBy = (items, order) => { const m = new Map(order ? order.map((k) => [
 export async function mountOverview(root) {
   const v = hashQuery().v || 'horizontal';
   const go = (o) => { location.hash = '#/overview?' + new URLSearchParams({ v, ...o }); };
-  const views = [['horizontal', '수평적 연계 (한 학년)'], ['vertical', '수직적 연계 (학년도)'], ['cohort', '수직적 연계 (입학년도)']];
+  const views = [['horizontal', '수평적 연계 (한 학년)'], ['vertical', '수직적 연계 (학년도)'], ['cohort', '수직적 연계 (입학년도)'], ['atl', '교과(군)별 주요 ATL']];
   let body;
-  if (v === 'cohort') {
+  if (v === 'atl') {
+    const us = await load(f.year);
+    body = h('div', {}, h('div', { class: 'filters', style: 'grid-template-columns: 220px' }, yearSel((e) => { f.year = Number(e.target.value); keep(); mountOverview(root); })),
+      await atlFocusView(f.year, us, () => mountOverview(root)));
+  } else if (v === 'cohort') {
     const entry = Number(f.entry);
     const per = await Promise.all([1, 2, 3].map((g) => load(entry + g - 1).then((us) => us.filter((u) => gradeNum(u.grade) === g)).catch(() => [])));
     const list = per.flat().filter((u) => !f.group || subjectGroup(u.subject) === f.group);
@@ -55,6 +61,7 @@ export async function mountOverview(root) {
       const g = Number(f.grade) || 1;
       const list = us.filter((u) => gradeNum(u.grade) === g && (!f.group || subjectGroup(u.subject) === f.group));
       const subjects = SCHOOL.subjects.filter((s) => list.some((u) => u.subject === s));
+      const atl = await plans.atl(f.year).catch(() => []);
       body = h('div', {},
         h('div', { class: 'filters', style: 'grid-template-columns: 1fr 1fr 1fr' }, yearSel((e) => { f.year = Number(e.target.value); keep(); go({}); }),
           h('select', { 'aria-label': '학년', onchange: (e) => { f.grade = e.target.value; keep(); go({}); } }, [1, 2, 3].map((n) => h('option', { value: n, selected: n === g }, n + '학년'))),
@@ -62,7 +69,7 @@ export async function mountOverview(root) {
         h('p', { class: 'muted small', style: 'margin-bottom:10px' }, '같은 시기에 여러 과목이 무엇을 배우는지 봅니다. 같은 달의 핵심 개념이 겹치면 교과 간 연계(통합교과)를 생각해 볼 수 있습니다.'),
         subjects.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'ov-table' },
           h('thead', {}, h('tr', {}, h('th', {}, '과목'), SCHOOL.months.map((m) => h('th', {}, m + '월')))),
-          h('tbody', {}, subjects.map((s) => h('tr', {}, h('th', {}, subj(s)), SCHOOL.months.map((m) => h('td', {},
+          h('tbody', {}, subjects.map((s) => h('tr', {}, h('th', {}, subj(s), focusFor(atl, s, g).length > 0 && h('small', { class: 'ov-atl', title: '교과(군) 주요 ATL' }, focusFor(atl, s, g).flatMap((x) => x.items.map((i) => i.cluster)).filter((c, i, a) => a.indexOf(c) === i).join(' · '))), SCHOOL.months.map((m) => h('td', {},
             list.filter((u) => u.subject === s && spans(u, m)).map((u) => h('a', { class: 'ov-chip', href: '#/unit/' + u.id, title: `${u.title} · ${u.keyConcept || ''}` }, u.title, u.keyConcept && h('small', {}, u.keyConcept)))))))))) : empty('이 학년의 단원이 없습니다.'));
     } else {
       const list = us.filter((u) => !f.group || subjectGroup(u.subject) === f.group);

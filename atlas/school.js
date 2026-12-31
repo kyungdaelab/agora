@@ -26,3 +26,10 @@ export const globalContexts = () => Object.keys(REF().globalContexts || {});
 export const examplesFor = (gc) => (REF().globalContexts || {})[gc] || [];
 export const atlCategories = () => REF().atlCategories || [];
 export const atlIndicators = (cluster) => (REF().atlIndicators || {})[cluster] || [];
+
+// 학년 종합 성적을 교과군 하나로 내는 교과군 (그 교과군의 과목 선생님들이 협의해서 정한다)
+//   과목이 둘 이상인 교과군 모두: 개인과 사회(도덕 · 사회 · 역사), 디자인(기술·가정 · 정보), 예술(음악 · 미술)
+//   서버 db/0008_joint_group.sql 의 at_joint_groups() 와 같게 둔다 (과목 목록을 바꾸면 그쪽도 고친다)
+export const JOINT_GROUPS = [...new Set(SCHOOL.subjects.map(subjectGroup))].filter((g) => SCHOOL.subjects.filter((s) => subjectGroup(s) === g).length > 1);
+export const jointGroupOf = (subject) => { const g = subjectGroup(subject); return JOINT_GROUPS.includes(g) ? g : null; };
+export const groupSubjects = (g) => SCHOOL.subjects.filter((s) => subjectGroup(s) === g);

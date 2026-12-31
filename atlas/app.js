@@ -3,6 +3,7 @@
 //   #/units       유닛 플래너 목록
 //   #/tasks · #/task/<id> · #/scores · #/std   평가 (과제 · 설명서 · TSC · 점수 · 표준화)
 //   #/growth · #/final · #/report             성적 (성장 추적 · 과목별 성적 · 종합 성적표)
+//   #/plan        학기 가계획 (교과별로 적기 · 학년별 전체보기 · 공동 프로젝트, 가계획 → AI 유닛 초안)
 //   #/overview · #/analytics · #/unit-mgmt · #/archive   교육과정 (개요 · 분석 · 단원 관리 · 자료집)
 //   #/plc · #/idu · #/projects · #/analysis · #/service · #/checklist · #/docs   MYP 운영
 //   #/admin       담임 정하기 (관리자)
@@ -18,12 +19,14 @@ import { mountPlanner } from './planner.js';
 import { mountSources } from './sources.js';
 import { resetAssessDemo } from './assess-api.js';
 import { resetMypDemo } from './myp-api.js';
+import { resetPlanDemo } from './plan-api.js';
+import { mountPlan } from './plan.js';
 import { mountHome, mountAdmin } from './home.js';
 import { mountTasks, mountTask } from './tasks.js';
 import { mountScores } from './scores.js';
 import { mountStdList, mountStd } from './std.js';
 import { mountGrowth, mountFinal, mountReport } from './reports.js';
-import { mountOverview, mountAnalytics, mountUnitMgmt, mountArchive } from './curriculum.js';
+import { mountOverview, mountAnalytics, mountUnitMgmt, mountArchive, CURR_TABS } from './curriculum.js';
 import { mountPlc, mountIdu, mountProjects, mountAnalysis, mountService, mountChecklist, mountDocs } from './myp.js';
 
 const app = document.getElementById('app');
@@ -32,11 +35,11 @@ document.title = SITE_NAME;
 function frame(me, ...body) {
   const path = location.hash || '#/';
   const nav = [['#/', '홈', (p) => p === '#/' || p === ''], ['#/units', '유닛 플래너', (p) => p.startsWith('#/unit')], ['#/tasks', '평가', (p) => /^#\/(tasks?|scores|std)/.test(p)],
-    ['#/final', '성적', (p) => /^#\/(growth|final|report)/.test(p)], ['#/overview', '교육과정', (p) => /^#\/(overview|analytics|unit-mgmt|archive)/.test(p)], ['#/plc', 'MYP 운영', (p) => /^#\/(plc|idu|projects|analysis|service|checklist|docs)/.test(p)], ['#/sources', '자료 · AI', (p) => p.startsWith('#/sources')]];
+    ['#/final', '성적', (p) => /^#\/(growth|final|report)/.test(p)], ['#/plan', '교육과정', (p) => /^#\/(plan|overview|analytics|unit-mgmt|archive)/.test(p)], ['#/plc', 'MYP 운영', (p) => /^#\/(plc|idu|projects|analysis|service|checklist|docs)/.test(p)], ['#/sources', '자료 · AI', (p) => p.startsWith('#/sources')]];
   if (me.admin) nav.push(['#/admin', '담임', (p) => p.startsWith('#/admin')]);
   return [
     DEMO && h('div', { class: 'demo' }, h('div', { class: 'wrap' }, '연습 모드입니다. 이 브라우저에만 저장되고 실제 서버 · AI 는 쓰지 않습니다. ',
-      h('button', { type: 'button', class: 'link', onclick: () => { if (sure('연습 자료를 처음 상태로 되돌릴까요?')) { resetDemo(); resetAssessDemo(); resetMypDemo(); location.hash = '#/'; location.reload(); } } }, '연습 자료 처음으로'))),
+      h('button', { type: 'button', class: 'link', onclick: () => { if (sure('연습 자료를 처음 상태로 되돌릴까요?')) { resetDemo(); resetAssessDemo(); resetMypDemo(); resetPlanDemo(); location.hash = '#/'; location.reload(); } } }, '연습 자료 처음으로'))),
     h('header', { class: 'wrap top' },
       h('a', { class: 'brand', href: '#/' }, SITE_NAME, h('small', {}, 'MYP 단원 · 평가')),
       me.kind === 'teacher' && h('nav', { class: 'nav', 'aria-label': '메뉴' }, nav.map(([href, label, isOn]) =>
@@ -115,7 +118,7 @@ async function draw() {
   const page = async (mount) => { app.replaceChildren(...frame(me, h('div', { id: 'page' })).filter(Boolean)); await mount(document.getElementById('page')); };
   const task = /^#\/task\/([\w-]+)$/.exec(path), std = /^#\/std\/([\w-]+)$/.exec(path);
   const ROUTES = { '#/tasks': (el) => mountTasks(el), '#/scores': (el) => mountScores(el), '#/std': (el) => mountStdList(el), '#/growth': (el) => mountGrowth(el),
-    '#/final': (el) => mountFinal(el), '#/report': (el) => mountReport(el), '#/admin': (el) => mountAdmin(el), '#/overview': (el) => mountOverview(el), '#/analytics': (el) => mountAnalytics(el), '#/unit-mgmt': (el) => mountUnitMgmt(el), '#/archive': (el) => mountArchive(el), '#/plc': (el) => mountPlc(el, me), '#/idu': (el) => mountIdu(el, me), '#/projects': (el) => mountProjects(el), '#/analysis': (el) => mountAnalysis(el),
+    '#/final': (el) => mountFinal(el), '#/report': (el) => mountReport(el), '#/admin': (el) => mountAdmin(el), '#/plan': (el) => mountPlan(el, me, CURR_TABS), '#/overview': (el) => mountOverview(el), '#/analytics': (el) => mountAnalytics(el), '#/unit-mgmt': (el) => mountUnitMgmt(el), '#/archive': (el) => mountArchive(el), '#/plc': (el) => mountPlc(el, me), '#/idu': (el) => mountIdu(el, me), '#/projects': (el) => mountProjects(el), '#/analysis': (el) => mountAnalysis(el),
     '#/service': (el) => mountService(el), '#/checklist': (el) => mountChecklist(el), '#/docs': (el) => mountDocs(el), '#/': (el) => mountHome(el, me) };
   try {
     if (task) await page((el) => mountTask(el, task[1], me));
